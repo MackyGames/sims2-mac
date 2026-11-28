@@ -1,0 +1,22 @@
+# Archivos originales del juego y binarios de terceros (nunca en git)
+*.exe
+*.dll
+*.package
+*.avi
+*.mp3
+*.wav
+*.sgr
+*.nlo
+*.ico
+*.icns
+
+# Compilados y caches locales
+build/
+.DS_Store
+*.metallib
+*.o
+*.a
+
+# Configuración local de Claude y capturas del juego (contenido de EA, nunca en git)
+.claude/settings.local.json
+docs/capturas/

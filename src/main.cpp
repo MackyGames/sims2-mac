@@ -1,0 +1,426 @@
+#include <SDL2/SDL.h>
+
+#include "macky/d3d9.hpp"
+#include "macky/dsound.hpp"
+#include "macky/pe_loader.hpp"
+#include "macky/win32_system.hpp"
+#include "macky/win32_vfs.hpp"
+#include "macky/x86_hybrid.hpp"
+#include "sims2/shader_prep.hpp"
+#include "sims2/ui_overlay.hpp"
+
+#include <atomic>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+struct FullscreenVertex {
+    float x, y, z;
+    macky::D3DCOLOR color;
+    float u, v;
+};
+
+std::string GetHomeDir() {
+    const char* home = std::getenv("HOME");
+    return home ? std::string(home) : "/tmp";
+}
+
+std::string DetectUserGameRoot() {
+    if (const char* env_dir = std::getenv("SIMS2_GAME_DIR")) {
+        if (fs::exists(env_dir)) {
+            return env_dir;
+        }
+    }
+    const std::vector<std::string> candidates = {
+        "/Volumes/Teban SSD/Bottles/EA App/drive_c/Program Files/EA Games/The Sims 2 Ultimate Collection",
+        "/Volumes/Teban SSD/SteamLibrary/steamapps/common/The Sims 2 Legacy Collection",
+    };
+    for (const auto& c : candidates) {
+        std::error_code ec;
+        if (fs::exists(c, ec)) {
+            return c;
+        }
+    }
+    return {};
+}
+
+void DrawUiFrame(
+    macky::IDirect3DDevice9* device,
+    macky::IDirect3DTexture9* ui_tex,
+    uint32_t width,
+    uint32_t height,
+    const sims2::BootScreenState& state) {
+    if (ui_tex) {
+        macky::D3DLOCKED_RECT lr{};
+        if (ui_tex->LockRect(0, &lr, nullptr, 0) == macky::D3D_OK) {
+            sims2::RenderBootScreenBgra(width, height, state, lr.pBits, static_cast<uint32_t>(lr.Pitch));
+            ui_tex->UnlockRect(0);
+        }
+    }
+
+    const FullscreenVertex quad[6] = {
+        {-1.0f,  1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 0.0f, 0.0f},
+        { 1.0f,  1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 1.0f, 0.0f},
+        { 1.0f, -1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 1.0f, 1.0f},
+        {-1.0f,  1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 0.0f, 0.0f},
+        { 1.0f, -1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 1.0f, 1.0f},
+        {-1.0f, -1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 0.0f, 1.0f},
+    };
+
+    device->Clear(0, nullptr, macky::D3DCLEAR_TARGET, macky::D3DCOLOR_XRGB(8, 20, 52), 1.0f, 0);
+    device->BeginScene();
+    device->SetTexture(0, ui_tex);
+    device->SetFVF(macky::D3DFVF_XYZ | macky::D3DFVF_DIFFUSE | macky::D3DFVF_TEX1);
+    device->DrawPrimitiveUP(macky::D3DPRIMITIVETYPE::TRIANGLELIST, 2, quad, sizeof(FullscreenVertex));
+    device->EndScene();
+    device->Present(nullptr, nullptr, nullptr, nullptr);
+}
+
+void RegSetSz(macky::HKEY hk, const char* name, const std::string& value) {
+    macky::RegSetValueExA(
+        hk,
+        name,
+        0,
+        macky::REG_SZ,
+        reinterpret_cast<const macky::BYTE*>(value.c_str()),
+        static_cast<macky::DWORD>(value.size() + 1));
+}
+
+void RegSetDword(macky::HKEY hk, const char* name, macky::DWORD value) {
+    macky::RegSetValueExA(
+        hk,
+        name,
+        0,
+        macky::REG_DWORD,
+        reinterpret_cast<const macky::BYTE*>(&value),
+        sizeof(value));
+}
+
+void SeedSims2Registry(const std::string& game_root, bool is_uc) {
+    auto open_create = [](const std::string& subkey, macky::HKEY& out_hk) -> bool {
+        macky::DWORD disp = 0;
+        return macky::RegCreateKeyExA(
+                   macky::HKEY_LOCAL_MACHINE,
+                   subkey.c_str(),
+                   0,
+                   nullptr,
+                   macky::REG_OPTION_NON_VOLATILE,
+                   macky::KEY_ALL_ACCESS,
+                   nullptr,
+                   &out_hk,
+                   &disp) == 0;
+    };
+
+    const std::string base_dir = is_uc ? "C:\\Double Deluxe\\Base\\" : "C:\\Base\\";
+    const std::string sp9_dir = is_uc ? "C:\\Fun with Pets\\SP9\\" : "C:\\EP9\\";
+    const std::string sp9_exe = sp9_dir + "TSBin\\Sims2EP9.exe";
+    const std::string base_exe = base_dir + "TSBin\\Sims2.exe";
+
+    macky::HKEY hk = nullptr;
+    if (open_create("SOFTWARE\\EA GAMES\\The Sims 2", hk)) {
+        RegSetSz(hk, "Install Dir", base_dir);
+        RegSetSz(hk, "DisplayName", "The Sims 2");
+        RegSetSz(hk, "Language", "English US");
+        RegSetSz(hk, "Locale", "en_US");
+        RegSetSz(hk, "Suppression Exe", "");
+        RegSetSz(hk, "EPsInstalled",
+                 "Sims2EP1.exe,Sims2EP2.exe,Sims2EP3.exe,Sims2SP1.exe,Sims2SP2.exe,"
+                 "Sims2EP4.exe,Sims2EP5.exe,Sims2SP4.exe,Sims2SP5.exe,Sims2EP6.exe,"
+                 "Sims2SP6.exe,,Sims2EP7.exe,Sims2SP7.exe,Sims2SP8.exe,Sims2EP8.exe,Sims2EP9.exe");
+        macky::RegCloseKey(hk);
+    }
+    if (open_create("SOFTWARE\\EA GAMES\\The Sims 2\\1.0", hk)) {
+        RegSetDword(hk, "Language", 1);
+        RegSetSz(hk, "LanguageName", "English U.S.");
+        RegSetSz(hk, "DisplayName", "The Sims 2");
+        macky::RegCloseKey(hk);
+    }
+    if (open_create("SOFTWARE\\EA GAMES\\The Sims 2 Mansion and Garden Stuff", hk)) {
+        RegSetSz(hk, "Install Dir", sp9_dir);
+        RegSetSz(hk, "DisplayName", "The Sims 2 Mansion and Garden Stuff");
+        RegSetSz(hk, "Language", "English US");
+        RegSetSz(hk, "Suppression Exe", "");
+        macky::RegCloseKey(hk);
+    }
+    if (open_create("SOFTWARE\\EA GAMES\\The Sims 2 Mansion and Garden Stuff\\1.0", hk)) {
+        RegSetDword(hk, "Language", 1);
+        RegSetSz(hk, "LanguageName", "English U.S.");
+        RegSetSz(hk, "DisplayName", "The Sims 2 Mansion and Garden Stuff");
+        macky::RegCloseKey(hk);
+    }
+
+    if (open_create("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\Sims2.exe", hk)) {
+        RegSetSz(hk, "", base_exe);
+        RegSetSz(hk, "Path", base_dir);
+        RegSetDword(hk, "Installed", 1);
+        RegSetSz(hk, "Game Registry", "SOFTWARE\\EA GAMES\\The Sims 2");
+        macky::RegCloseKey(hk);
+    }
+
+    struct PackEntry {
+        const char* exe;
+        const char* uc_posix;
+        const char* uc_win;
+        const char* leg_rel;
+    };
+    static constexpr PackEntry kPacks[] = {
+        {"Sims2EP1.exe", "University Life/EP1", "University Life\\EP1", "EP1"},
+        {"Sims2EP2.exe", "Double Deluxe/EP2",   "Double Deluxe\\EP2",   "EP2"},
+        {"Sims2EP3.exe", "Best of Business/EP3","Best of Business\\EP3","EP3"},
+        {"Sims2EP4.exe", "Fun with Pets/EP4",   "Fun with Pets\\EP4",   "EP4"},
+        {"Sims2EP5.exe", "Seasons",             "Seasons",              "EP5"},
+        {"Sims2EP6.exe", "Bon Voyage",          "Bon Voyage",           "EP6"},
+        {"Sims2EP7.exe", "Free Time",           "Free Time",            "EP7"},
+        {"Sims2EP8.exe", "Apartment Life",      "Apartment Life",       "EP8"},
+        {"Sims2EP9.exe", "Fun with Pets/SP9",   "Fun with Pets\\SP9",   "EP9"},
+        {"Sims2SP1.exe", "Fun with Pets/SP1",   "Fun with Pets\\SP1",   "SP1"},
+        {"Sims2SP2.exe", "Glamour Life Stuff",  "Glamour Life Stuff",   "SP2"},
+        {"Sims2SP4.exe", "Double Deluxe/SP4",   "Double Deluxe\\SP4",   "SP4"},
+        {"Sims2SP5.exe", "Best of Business/SP5","Best of Business\\SP5","SP5"},
+        {"Sims2SP6.exe", "University Life/SP6", "University Life\\SP6", "SP6"},
+        {"Sims2SP7.exe", "Best of Business/SP7","Best of Business\\SP7","SP7"},
+        {"Sims2SP8.exe", "University Life/SP8", "University Life\\SP8", "SP8"},
+    };
+    std::error_code ec;
+    for (const auto& p : kPacks) {
+        const char* rel_posix = is_uc ? p.uc_posix : p.leg_rel;
+        const char* rel_win = is_uc ? p.uc_win : p.leg_rel;
+        if (!game_root.empty() && !fs::exists(game_root + "/" + rel_posix, ec) && std::strcmp(p.exe, "Sims2EP9.exe") != 0) {
+            continue;
+        }
+        const std::string dir_win = std::string("C:\\") + rel_win + "\\";
+        const std::string exe_win = dir_win + "TSBin\\" + p.exe;
+        if (open_create(std::string("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\") + p.exe, hk)) {
+            RegSetSz(hk, "", (std::strcmp(p.exe, "Sims2EP9.exe") == 0) ? sp9_exe : exe_win);
+            RegSetSz(hk, "Path", dir_win);
+            RegSetDword(hk, "Installed", 1);
+            RegSetSz(hk, "Game Registry", "SOFTWARE\\EA GAMES\\The Sims 2");
+            macky::RegCloseKey(hk);
+        }
+    }
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    bool smoke_test = false;
+    bool run_full_hybrid = false;
+    uint64_t max_steps_override = 0;
+    std::string exe_override;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--smoke-test") == 0) {
+            smoke_test = true;
+        } else if (std::strcmp(argv[i], "--run-full-hybrid") == 0) {
+            run_full_hybrid = true;
+        } else if (std::strcmp(argv[i], "--exe") == 0 && i + 1 < argc) {
+            exe_override = argv[++i];
+        } else if (std::strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
+            max_steps_override = std::strtoull(argv[++i], nullptr, 10);
+        }
+    }
+
+    const std::string home = GetHomeDir();
+    const std::string docs_dir = home + "/Documents/Games/The Sims 2";
+    const std::string app_support_dir = home + "/Library/Application Support/MackyGames/The Sims 2";
+
+    std::error_code ec;
+    fs::create_directories(app_support_dir, ec);
+
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        std::cerr << "[TheSims2] SDL_Init failed: " << SDL_GetError() << "\n";
+        return 1;
+    }
+
+    constexpr uint32_t kWidth = 1280;
+    constexpr uint32_t kHeight = 720;
+    SDL_Window* window = SDL_CreateWindow(
+        "The Sims 2 — MackyGames (Apple Silicon Metal)",
+        SDL_WINDOWPOS_CENTERED,
+        SDL_WINDOWPOS_CENTERED,
+        kWidth,
+        kHeight,
+        SDL_WINDOW_METAL | SDL_WINDOW_ALLOW_HIGHDPI);
+
+    if (!window) {
+        std::cerr << "[TheSims2] SDL_CreateWindow failed: " << SDL_GetError() << "\n";
+        SDL_Quit();
+        return 1;
+    }
+
+    macky::IDirect3D9* d3d = macky::Direct3DCreate9(macky::D3D_SDK_VERSION);
+    macky::D3DPRESENT_PARAMETERS pp{};
+    pp.BackBufferWidth = kWidth;
+    pp.BackBufferHeight = kHeight;
+    pp.Windowed = 1;
+    pp.hDeviceWindow = window;
+
+    macky::IDirect3DDevice9* device = nullptr;
+    if (!d3d || d3d->CreateDevice(macky::D3DADAPTER_DEFAULT, macky::D3DDEVTYPE::HAL, window, 0, &pp, &device) != macky::D3D_OK) {
+        if (d3d) d3d->Release();
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+
+    macky::IDirect3DTexture9* ui_tex = nullptr;
+    device->CreateTexture(kWidth, kHeight, 1, 0, macky::D3DFMT_A8R8G8B8, 0, &ui_tex, nullptr);
+
+    // Step 1: Show initial screen immediately (Apple HIG loading-and-progress)
+    sims2::BootScreenState ui_state;
+    ui_state.status = "Verificando archivos y carpeta de partidas...";
+    ui_state.detail = "Guardados: " + docs_dir;
+    ui_state.progress = 0.20f;
+    DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+
+    macky::Win32Vfs::Instance().SetDocumentsRoot(docs_dir);
+    const std::string game_root = DetectUserGameRoot();
+    if (!game_root.empty()) {
+        macky::Win32Vfs::Instance().SetGameRoot(game_root);
+    }
+    const bool is_uc = !game_root.empty() && fs::exists(game_root + "/Fun with Pets/SP9", ec);
+    SeedSims2Registry(game_root, is_uc);
+
+    macky::MEMORYSTATUS mem{};
+    macky::GlobalMemoryStatus(&mem);
+
+    macky::IDirectSound* dsound = nullptr;
+    macky::DirectSoundCreate(nullptr, &dsound, nullptr);
+    macky::DWORD speaker_cfg = 0;
+    if (dsound) {
+        dsound->GetSpeakerConfig(&speaker_cfg);
+    }
+
+    // Step 2: Prepare shaders with live status
+    ui_state.status = "Preparando shaders para Metal...";
+    ui_state.progress = 0.55f;
+    DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+
+    sims2::ShaderPrepStats shader_stats{};
+    if (!game_root.empty()) {
+        const std::string mat_pkg = macky::Win32Vfs::Instance().ResolvePath("Fun with Pets\\SP9\\TSData\\Res\\Materials\\Materials.package");
+        const std::string alt_pkg = macky::Win32Vfs::Instance().ResolvePath("EP9\\TSData\\Res\\Materials\\Materials.package");
+        const std::string pkg_to_use = fs::exists(mat_pkg, ec) ? mat_pkg : (fs::exists(alt_pkg, ec) ? alt_pkg : "");
+        if (!pkg_to_use.empty()) {
+            sims2::ShaderPreparer preparer;
+            preparer.PrepareFromPackage(
+                pkg_to_use,
+                app_support_dir + "/manifest.tsv",
+                app_support_dir + "/shader_cache",
+                shader_stats);
+        }
+    }
+
+    // Step 3: Load & probe Sims2EP9.exe via X86HybridExecutor
+    ui_state.status = "Cargando ejecutable x86 en X86HybridExecutor...";
+    ui_state.progress = 0.85f;
+    DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+
+    std::string exe_path;
+    if (!exe_override.empty() && fs::exists(exe_override, ec)) {
+        exe_path = exe_override;
+    } else {
+        const std::vector<std::string> exe_candidates = {
+            "/Volumes/Teban SSD/SteamLibrary/steamapps/common/The Sims 2 Legacy Collection/EP9/TSBin/Sims2EP9.exe",
+            "/Volumes/Teban SSD/Bottles/EA App/drive_c/Program Files/EA Games/The Sims 2 Ultimate Collection/Fun with Pets/SP9/TSBin/Sims2EP9.exe",
+        };
+        for (const auto& c : exe_candidates) {
+            if (fs::exists(c, ec)) {
+                exe_path = c;
+                break;
+            }
+        }
+    }
+
+    std::string hybrid_summary = "Sin ejecutable Sims2EP9.exe";
+    if (!exe_path.empty()) {
+        std::atomic<bool> hybrid_done{false};
+        std::thread worker([&]() {
+            macky::PeImage pe;
+            if (pe.LoadFromFile(exe_path)) {
+                macky::X86HybridExecutor exec;
+                exec.SetCacheDirectory(app_support_dir + "/code_cache");
+                exec.SetGuestModulePath(is_uc ? "C:\\Fun with Pets\\SP9\\TSBin\\Sims2EP9.exe"
+                                              : "C:\\EP9\\TSBin\\Sims2EP9.exe");
+                // 1.75 GB of guest address space (a Large Address Aware 32-bit process has 2+ GB);
+                // it stays below the import trampolines (0x7F000000) and the TEB.
+                if (exec.LoadPe(pe, 0x70000000u)) {
+                    const uint64_t step_budget = max_steps_override > 0
+                                                     ? max_steps_override
+                                                     : (run_full_hybrid ? 500000000ull : (smoke_test ? 500000ull : 50000000ull));
+                    auto hres = exec.RunFromEntry(step_budget);
+                    if (hres.halted_cleanly) {
+                        hybrid_summary = "x86 OK (" + std::to_string(hres.steps_executed) + " pasos)";
+                    } else {
+                        hybrid_summary = "x86 (" + std::to_string(hres.steps_executed) + " pasos" +
+                                         (hres.decrypted_code_detected ? ", .text descifrada" : "") + "): " + hres.error;
+                    }
+                } else {
+                    hybrid_summary = "Error al mapear PE32 en memoria virtual";
+                }
+            } else {
+                hybrid_summary = "Error al leer cabecera PE32";
+            }
+            hybrid_done.store(true);
+        });
+        while (!hybrid_done.load()) {
+            SDL_Event event{};
+            while (SDL_PollEvent(&event)) {
+                if (event.type == SDL_QUIT) {
+                    break;
+                }
+            }
+            DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+            SDL_Delay(16);
+        }
+        worker.join();
+    }
+
+    // Step 4: Ready state
+    const uint32_t ram_mb = static_cast<uint32_t>(mem.dwTotalPhys / (1024 * 1024));
+    const uint32_t vram_mb = device->GetAvailableTextureMem() / (1024 * 1024);
+    ui_state.status = "Listo · " + std::to_string(shader_stats.translated_ok) + " shaders Metal · " + hybrid_summary;
+    ui_state.detail = "RAM " + std::to_string(ram_mb) + " MB · VRAM " + std::to_string(vram_mb) +
+                      " MB · Audio " + (speaker_cfg == macky::DSSPEAKER_7POINT1 ? "7.1" : (speaker_cfg == macky::DSSPEAKER_5POINT1 ? "5.1" : "Estéreo")) +
+                      " · Presiona Esc para salir";
+    ui_state.progress = 1.0f;
+    DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+
+    std::cout << "[TheSims2.app] RAM=" << ram_mb << "MB | VRAM=" << vram_mb << "MB"
+              << " | SpeakerCfg=" << speaker_cfg
+              << " | ShadersTranslated=" << shader_stats.translated_ok
+              << " | " << hybrid_summary
+              << " | Saves=" << docs_dir << "\n";
+
+    bool running = true;
+    int frames = 0;
+    while (running) {
+        SDL_Event event{};
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_QUIT ||
+                (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)) {
+                running = false;
+            }
+        }
+        DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+        ++frames;
+        if ((smoke_test || run_full_hybrid) && frames >= 3) {
+            running = false;
+        }
+    }
+
+    if (ui_tex) ui_tex->Release();
+    if (dsound) dsound->Release();
+    device->Release();
+    d3d->Release();
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}

@@ -1,0 +1,104 @@
+cmake_minimum_required(VERSION 3.20)
+project(sims2_mac LANGUAGES CXX OBJCXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Link against macky-core (sibling repo in MackyGames/)
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../macky-core" "${CMAKE_CURRENT_BINARY_DIR}/macky_core")
+
+add_library(sims2_data STATIC
+    src/dbpf.cpp
+    src/shader_prep.cpp
+)
+
+target_include_directories(sims2_data
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+
+target_link_libraries(sims2_data
+    PUBLIC
+        macky_core
+)
+
+add_executable(TheSims2 MACOSX_BUNDLE
+    src/main.cpp
+    src/ui_overlay.mm
+)
+
+set_source_files_properties(src/ui_overlay.mm PROPERTIES
+    COMPILE_FLAGS "-fobjc-arc"
+)
+
+set_target_properties(TheSims2 PROPERTIES
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/resources/Info.plist"
+    OUTPUT_NAME "TheSims2"
+)
+
+target_link_libraries(TheSims2
+    PRIVATE
+        sims2_data
+        "-framework CoreGraphics"
+        "-framework CoreText"
+        "-framework Foundation"
+)
+
+add_custom_command(TARGET TheSims2 POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Resources"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_BINARY_DIR}/macky_core/macky_basic.metallib"
+        "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Resources/macky_basic.metallib"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/AppIcon.icns"
+        "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Resources/AppIcon.icns"
+    COMMENT "Copying Metal library and AppIcon.icns into TheSims2.app/Contents/Resources"
+)
+
+enable_testing()
+
+add_executable(test_dbpf
+    tests/test_dbpf.cpp
+)
+
+target_link_libraries(test_dbpf
+    PRIVATE
+        sims2_data
+)
+
+add_test(NAME sims2_dbpf COMMAND test_dbpf)
+
+add_executable(inspect_materials
+    tools/inspect_materials.cpp
+)
+
+target_link_libraries(inspect_materials
+    PRIVATE
+        sims2_data
+)
+
+add_executable(prepare_shaders
+    tools/prepare_shaders.cpp
+)
+
+target_link_libraries(prepare_shaders
+    PRIVATE
+        sims2_data
+)
+
+add_executable(test_shader_prep
+    tests/test_shader_prep.cpp
+)
+
+target_link_libraries(test_shader_prep
+    PRIVATE
+        sims2_data
+)
+
+add_test(NAME sims2_shader_prep COMMAND test_shader_prep)
+
+# Tests rely on assert(); keep it active even in Release (see macky-core/CMakeLists.txt).
+foreach(sims2_test test_dbpf test_shader_prep)
+    target_compile_options(${sims2_test} PRIVATE -UNDEBUG)
+endforeach()
