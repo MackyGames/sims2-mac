@@ -14,6 +14,7 @@
 #include <cstring>
 #include <filesystem>
 #include <iostream>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -213,6 +214,7 @@ void SeedSims2Registry(const std::string& game_root, bool is_uc) {
 int main(int argc, char** argv) {
     bool smoke_test = false;
     bool run_full_hybrid = false;
+    bool skip_intro = false;
     uint64_t max_steps_override = 0;
     std::string exe_override;
     for (int i = 1; i < argc; ++i) {
@@ -220,6 +222,8 @@ int main(int argc, char** argv) {
             smoke_test = true;
         } else if (std::strcmp(argv[i], "--run-full-hybrid") == 0) {
             run_full_hybrid = true;
+        } else if (std::strcmp(argv[i], "--skip-intro") == 0) {
+            skip_intro = true;
         } else if (std::strcmp(argv[i], "--exe") == 0 && i + 1 < argc) {
             exe_override = argv[++i];
         } else if (std::strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
@@ -342,13 +346,33 @@ int main(int argc, char** argv) {
     std::string hybrid_summary = "Sin ejecutable Sims2EP9.exe";
     if (!exe_path.empty()) {
         std::atomic<bool> hybrid_done{false};
+        std::mutex frame_mutex;
+        std::vector<uint32_t> live_pixels;
+        uint32_t live_w = 0, live_h = 0;
+        std::atomic<uint64_t> live_frame_seq{0};
+        std::atomic<macky::X86HybridExecutor*> active_exec{nullptr};
+
         std::thread worker([&]() {
             macky::PeImage pe;
             if (pe.LoadFromFile(exe_path)) {
                 macky::X86HybridExecutor exec;
+                active_exec.store(&exec, std::memory_order_release);
                 exec.SetCacheDirectory(app_support_dir + "/code_cache");
                 exec.SetGuestModulePath(is_uc ? "C:\\Fun with Pets\\SP9\\TSBin\\Sims2EP9.exe"
                                               : "C:\\EP9\\TSBin\\Sims2EP9.exe");
+                exec.SetPresentFrameCallback([&](uint32_t w, uint32_t h, const uint32_t* bgra) {
+                    {
+                        std::lock_guard<std::mutex> lock(frame_mutex);
+                        live_w = w;
+                        live_h = h;
+                        live_pixels.assign(bgra, bgra + static_cast<size_t>(w) * h);
+                    }
+                    const uint64_t seq = live_frame_seq.fetch_add(1, std::memory_order_release) + 1;
+                    if (skip_intro && (seq == 3 || seq == 12 || seq == 25)) {
+                        exec.PostHostWindowEvent(0x0100u, 0x20u, 0x00390001u); // WM_KEYDOWN VK_SPACE
+                        exec.PostHostWindowEvent(0x0101u, 0x20u, 0xC0390001u); // WM_KEYUP VK_SPACE
+                    }
+                });
                 // 1.75 GB of guest address space (a Large Address Aware 32-bit process has 2+ GB);
                 // it stays below the import trampolines (0x7F000000) and the TEB.
                 if (exec.LoadPe(pe, 0x70000000u)) {
@@ -365,22 +389,118 @@ int main(int argc, char** argv) {
                 } else {
                     hybrid_summary = "Error al mapear PE32 en memoria virtual";
                 }
+                active_exec.store(nullptr, std::memory_order_release);
             } else {
                 hybrid_summary = "Error al leer cabecera PE32";
             }
             hybrid_done.store(true);
         });
+
+        auto sdl_key_to_vk = [](SDL_Keycode sym) -> uint32_t {
+            if (sym == SDLK_ESCAPE) return 0x1Bu;
+            if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) return 0x0Du;
+            if (sym == SDLK_SPACE) return 0x20u;
+            if (sym == SDLK_BACKSPACE) return 0x08u;
+            if (sym == SDLK_TAB) return 0x09u;
+            if (sym == SDLK_LEFT) return 0x25u;
+            if (sym == SDLK_UP) return 0x26u;
+            if (sym == SDLK_RIGHT) return 0x27u;
+            if (sym == SDLK_DOWN) return 0x28u;
+            if (sym >= 'a' && sym <= 'z') return static_cast<uint32_t>(sym - 'a' + 'A');
+            if (sym >= '0' && sym <= '9') return static_cast<uint32_t>(sym);
+            return 0u;
+        };
+
+        macky::IDirect3DTexture9* game_tex = nullptr;
+        uint32_t game_tex_w = 0, game_tex_h = 0;
+        uint64_t uploaded_seq = 0;
+
         while (!hybrid_done.load()) {
             SDL_Event event{};
             while (SDL_PollEvent(&event)) {
+                auto* ex = active_exec.load(std::memory_order_acquire);
                 if (event.type == SDL_QUIT) {
+                    if (ex) ex->RequestStop();
                     break;
+                } else if (ex && (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)) {
+                    const uint32_t vk = sdl_key_to_vk(event.key.keysym.sym);
+                    if (vk != 0) {
+                        const uint32_t msg = (event.type == SDL_KEYDOWN) ? 0x0100u : 0x0101u;
+                        ex->PostHostWindowEvent(msg, vk, (event.type == SDL_KEYUP) ? 0xC0000001u : 0x00000001u);
+                        if (event.type == SDL_KEYDOWN && vk >= 0x20u && vk <= 0x7Eu) {
+                            ex->PostHostWindowEvent(0x0102u, vk, 0x00000001u); // WM_CHAR
+                        }
+                    }
+                } else if (ex && (event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP)) {
+                    const uint32_t gw = game_tex_w ? game_tex_w : 800u;
+                    const uint32_t gh = game_tex_h ? game_tex_h : 600u;
+                    const int mx = (event.type == SDL_MOUSEMOTION) ? event.motion.x : event.button.x;
+                    const int my = (event.type == SDL_MOUSEMOTION) ? event.motion.y : event.button.y;
+                    const uint32_t gx = static_cast<uint32_t>(std::clamp<int>(mx * static_cast<int>(gw) / static_cast<int>(kWidth), 0, static_cast<int>(gw - 1)));
+                    const uint32_t gy = static_cast<uint32_t>(std::clamp<int>(my * static_cast<int>(gh) / static_cast<int>(kHeight), 0, static_cast<int>(gh - 1)));
+                    const uint32_t lp = (gy << 16) | (gx & 0xFFFFu);
+                    if (event.type == SDL_MOUSEMOTION) {
+                        ex->PostHostWindowEvent(0x0200u, 0u, lp);
+                    } else if (event.button.button == SDL_BUTTON_LEFT) {
+                        ex->PostHostWindowEvent((event.type == SDL_MOUSEBUTTONDOWN) ? 0x0201u : 0x0202u,
+                                                (event.type == SDL_MOUSEBUTTONDOWN) ? 1u : 0u, lp);
+                    } else if (event.button.button == SDL_BUTTON_RIGHT) {
+                        ex->PostHostWindowEvent((event.type == SDL_MOUSEBUTTONDOWN) ? 0x0204u : 0x0205u,
+                                                (event.type == SDL_MOUSEBUTTONDOWN) ? 2u : 0u, lp);
+                    }
                 }
             }
-            DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+
+            const uint64_t seq = live_frame_seq.load(std::memory_order_acquire);
+            if (seq != uploaded_seq) {
+                std::lock_guard<std::mutex> lock(frame_mutex);
+                if (live_w > 0 && live_h > 0 && live_pixels.size() == static_cast<size_t>(live_w) * live_h) {
+                    if (!game_tex || game_tex_w != live_w || game_tex_h != live_h) {
+                        if (game_tex) game_tex->Release();
+                        game_tex = nullptr;
+                        device->CreateTexture(live_w, live_h, 1, 0, macky::D3DFMT_A8R8G8B8, 0, &game_tex, nullptr);
+                        game_tex_w = live_w;
+                        game_tex_h = live_h;
+                    }
+                    if (game_tex) {
+                        macky::D3DLOCKED_RECT lr{};
+                        if (game_tex->LockRect(0, &lr, nullptr, 0) == macky::D3D_OK) {
+                            const size_t row_bytes = static_cast<size_t>(live_w) * 4u;
+                            for (uint32_t y = 0; y < live_h; ++y) {
+                                std::memcpy(static_cast<uint8_t*>(lr.pBits) + static_cast<size_t>(y) * lr.Pitch,
+                                            live_pixels.data() + static_cast<size_t>(y) * live_w,
+                                            row_bytes);
+                            }
+                            game_tex->UnlockRect(0);
+                        }
+                    }
+                    uploaded_seq = seq;
+                }
+            }
+
+            if (game_tex) {
+                const FullscreenVertex quad[6] = {
+                    {-1.0f,  1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 0.0f, 0.0f},
+                    { 1.0f,  1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 1.0f, 0.0f},
+                    { 1.0f, -1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 1.0f, 1.0f},
+                    {-1.0f,  1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 0.0f, 0.0f},
+                    { 1.0f, -1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 1.0f, 1.0f},
+                    {-1.0f, -1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 0.0f, 1.0f},
+                };
+                device->Clear(0, nullptr, macky::D3DCLEAR_TARGET, macky::D3DCOLOR_XRGB(0, 0, 0), 1.0f, 0);
+                device->BeginScene();
+                device->SetTexture(0, game_tex);
+                device->SetFVF(macky::D3DFVF_XYZ | macky::D3DFVF_DIFFUSE | macky::D3DFVF_TEX1);
+                device->DrawPrimitiveUP(macky::D3DPRIMITIVETYPE::TRIANGLELIST, 2, quad, sizeof(FullscreenVertex));
+                device->EndScene();
+                device->Present(nullptr, nullptr, nullptr, nullptr);
+            } else {
+                DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+            }
             SDL_Delay(16);
         }
         worker.join();
+        if (game_tex) game_tex->Release();
     }
 
     // Step 4: Ready state
