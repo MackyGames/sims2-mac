@@ -3,18 +3,16 @@
 ## Backlog
 
 - [ ] **Recompilación a ARM64 (meta: jugar con código nativo).** Fases, en orden:
-  1. Mapa de cobertura con el intérprete (`MACKY_COVERAGE`): qué instrucciones corren y a dónde van los saltos indirectos. Se acumula entre corridas en `~/Library/Application Support/MackyGames/TheSims2/` (sale del exe, nunca va al repo). **En curso:** tras logo + intro, 280 mil instrucciones de `.text` (~7 %), 8.556 funciones y 11.533 destinos indirectos
-  2. Descubrimiento estático completo (entrada, relocalizaciones, vtables, tablas de saltos) unido al mapa: lista de funciones y bloques.
-  3. Ampliar `x86_lifter` para traducir todas esas funciones (x87, SSE, prefijos, banderas solo donde se leen) llamando a los shims como librerías envueltas.
-  4. Modo híbrido: lo traducido corre nativo; lo que falte cae al intérprete, se anota y se traduce en la siguiente preparación.
+  1. Mapa de cobertura con el intérprete (`MACKY_COVERAGE`): qué instrucciones corren y a dónde van los saltos indirectos. Se acumula entre corridas en `~/Library/Application Support/MackyGames/TheSims2/` (sale del exe, nunca va al repo). **Hecho en uso:** tras logo + intro, 280 mil instrucciones de `.text` (~7 %), 8.556 funciones y 11.533 destinos indirectos.
+  2. Descubrimiento estático + mapa de cobertura (`CoverageMap`, `BuildCfg`): **hecho en `x86_lifter`**.
+  3. Emisión C++17 para ARM64 (`LiftProgram`, `RuntimePrelude`, x87/SSE2, despacho indirecto + gancho `s.interp`, tests compilados a ARM64 con `-Werror`): **hecho en `x86_lifter`**.
+  4. Modo híbrido: conectar `s.interp(s, eip, frame_esp)` real en `x86_hybrid.cpp` para que lo traducido corra nativo y lo faltante caiga al intérprete.
   5. Prueba diferencial: el código traducido contra el intérprete, función por función.
   6. Pantalla "Preparando juego" al instalar.
   El código de SecuROM se traduce tal como corre (bytes en memoria, no los del archivo)
 - [ ] Velocidad del intérprete (~80 M pasos/s; 150.000 M pasos toman ~30 min): **no invertir de más en optimizar el intérprete ni meter JIT puro** (prohibido en `macky-core/AGENTS.md`); la solución es la recompilación estática/híbrida a ARM64 usando `MACKY_COVERAGE`
-- [ ] Inicializar/asegurar repositorio Git y respaldos en `sims2-mac` y `macky-core` antes de cambios mayores en Metal y el recompilador ARM64 (evitar engordar más `x86_hybrid.cpp` y `x86_shims_kernel.cpp`)
-- [ ] Puente `IDirect3DDevice9` Fase 2: subir texturas/buffers (ya en memoria host tras `Unlock`) y dibujar en Metal
 - [ ] Despacho SEH real en `RaiseException` (recorrer `fs:[0]` y llamar a los manejadores) para excepciones C++ `0xE06D7363` que el juego atrapa a propósito
-- [ ] Puente en vivo `d3d9` Guest x86 -> `render_core` Metal + `CreateWindowExA` + `dsound` CoreAudio (presentación de frames, audio y buffers reales del juego)
+- [ ] Audio en vivo `dsound` Guest x86 -> CoreAudio (hoy los buffers de `DirectSound` hacen staging; falta conectar reproducción real)
 - [ ] Integración legítima con Steamworks SDK de macOS (`libsteam_api.dylib`) para *Legacy Collection*
 - [ ] Revisar estrategia de arranque para *EA Ultimate Collection* (`.ooa`)
 - [ ] Pantalla de carga que muestre el estado real del arranque (hoy se queda fija en "Cargando ejecutable x86 en X86HybridExecutor..."). Debe verse como la del juego: cuadrícula de mosaicos con barra de progreso arriba, donde cada mosaico pierde el tinte morado y queda transparente a medida que avanza la carga (referencia: https://www.youtube.com/watch?v=5g11zBmYVPI). Las imágenes se leen de la instalación del usuario (`ui.package`), no se distribuyen. El progreso sale de hitos reales del intérprete (exe cargado, DLLs, ventana creada, primer `Present`, video del logo) y el texto dice qué está pasando
@@ -22,10 +20,13 @@
 
 ## In progress
 
-- [ ] **Ya reproduce el logo de EA y el video de introducción** a 800×600 (20.000 M pasos, ~91.000 `Present`, 10 min; ver `docs/capturas/`). Siguiente: llegar al menú principal (el video termina solo o se salta con una tecla) y revisar que la UI de `ui.package` aparezca
-- [ ] Fase 2 del puente D3D9: dibujar en Metal (traductor de bytecode de shaders, buffers, estados) y mostrar la ventana; hoy solo existe la captura por software
+- [ ] **Probar `TheSims2.app` empaquetado hasta el menú principal** con la ventana Metal en vivo, teclado/ratón SDL (`--skip-intro`) y el nuevo puente D3D9 → Metal GPU; verificar que la UI de `ui.package` aparezca y medir si falta algún estado D3D9 o shader programable
+- [ ] Fase 2b del puente D3D9 → Metal: shaders programables (VS/PS de `Materials.package`) en Metal y precompilación de `MTLRenderPipelineState` desde manifiesto (evitar compilar pipelines en caliente)
+- [ ] Recompilador ARM64 Fase 4: conectar el respaldo real `s.interp(s, eip, frame_esp)` en `x86_hybrid.cpp` y ajustar `lift_probe` para medir cobertura sin fallback
 
 ## Done
+
+- [x] 2026-11-28: **Ventana Metal en vivo + entrada SDL** (`PresentFrameCallback`, reenvío de teclado/ratón hacia la cola Win32, `--skip-intro`); **Puente D3D9 → Metal GPU Fase 2** (pipeline de función fija en `render_core` + `x86_d3d9_bridge.cpp`, texturas BC1/BC2/BC3 nativas en GPU, ring buffers para `DrawPrimitiveUP`, `Clear` recortado al viewport, respaldo automático a `softraster` y 6 tests GPU comparados pixel a pixel); **Recompilador estático/híbrido ARM64 Fases 2–3** (`CoverageMap`, `BuildCfg`, `LiftProgram`, `RuntimePrelude`, despacho indirecto + `s.interp`, tests ARM64 con `-Werror`). Verificado con build completo, firma estricta (`codesign --verify --deep --strict`) y `ctest` (9/9)
 
 - [x] Captura negra: la ventana principal quedaba con ancho basura (`0xfef5310a`) y todo heredaba el mínimo de 8 px. Faltaban `EnumDisplayMonitors` y `EnumDisplayDevicesA`; sin ellas `multimon.h` pasaba a su respaldo, que rechaza el `HMONITOR` de `MonitorFromWindow` y deja sin llenar el `MONITORINFO`. Se implementaron, `SPI_GETWORKAREA` ya llena su `RECT` y el tamaño del escritorio sale de una sola constante. No era SecuROM
 
