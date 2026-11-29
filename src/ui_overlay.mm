@@ -1,49 +1,24 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreText/CoreText.h>
 #import <Foundation/Foundation.h>
-#import <ImageIO/ImageIO.h>
 
-#include "sims2/dbpf.hpp"
 #include "sims2/ui_overlay.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
-#include <cstring>
-#include <vector>
 
 namespace sims2 {
 
 namespace {
 
-constexpr uint32_t kImageType = 0x856DDBACu;
-constexpr uint32_t kSplashInstance = 0xEBC1F5EFu; // Base ui.package, 1280x1024 BMP
-constexpr int kCols = 5;
-constexpr int kRows = 3;
+constexpr int kCols = 7;
+constexpr int kRows = 5;
 constexpr int kTiles = kCols * kRows;
-// Fixed scattered order in which tiles clear (rank -> tile index, row-major from top-left).
-constexpr int kRevealOrder[kTiles] = {7, 2, 11, 4, 13, 0, 9, 5, 14, 1, 10, 6, 3, 12, 8};
 
-CGImageRef g_mosaic = nullptr;        // decoded picture from the user's ui.package
-CGImageRef g_mosaic_scaled = nullptr; // g_mosaic aspect-filled to the last render size
-uint32_t g_scaled_w = 0;
-uint32_t g_scaled_h = 0;
-
-CGImageRef DecodeImage(const std::vector<uint8_t>& bytes) {
-    if (bytes.size() < 18) return nullptr;
-    CFDataRef data = CFDataCreate(nullptr, bytes.data(), static_cast<CFIndex>(bytes.size()));
-    const uint8_t* b = bytes.data();
-    const bool known_magic = (b[0] == 0xFF && b[1] == 0xD8) || (b[0] == 'B' && b[1] == 'M') ||
-                             (b[1] == 'P' && b[2] == 'N' && b[3] == 'G');
-    // TGA has no magic number: give ImageIO the type hint so it doesn't have to guess.
-    NSDictionary* opts = known_magic ? @{} : @{(__bridge NSString*)kCGImageSourceTypeIdentifierHint: @"com.truevision.tga-image"};
-    CGImageSourceRef src = CGImageSourceCreateWithData(data, (__bridge CFDictionaryRef)opts);
-    CFRelease(data);
-    if (!src) return nullptr;
-
-    CGImageRef img = CGImageSourceGetCount(src) > 0 ? CGImageSourceCreateImageAtIndex(src, 0, nullptr) : nullptr;
-    CFRelease(src);
-    return img;
+void AddRoundedRect(CGContextRef ctx, CGRect rect, CGFloat radius) {
+    CGPathRef path = CGPathCreateWithRoundedRect(rect, radius, radius, nullptr);
+    CGContextAddPath(ctx, path);
+    CGPathRelease(path);
 }
 
 // One line of text in the overlay's font, ready to measure and draw (caller releases it).
@@ -68,9 +43,9 @@ CGFloat LineWidth(CTLineRef line) {
     return line ? CTLineGetTypographicBounds(line, nullptr, nullptr, nullptr) : 0.0;
 }
 
-// Draws `line` anchored at x (align 0 = left edge, 1 = right edge). When it is wider than
-// max_width it is shortened with an ellipsis (the Core Text side of NSLineBreakByTruncating*),
-// so it never runs past its slot.
+// Draws `line` anchored at x (align 0 = left edge, 0.5 = centered, 1 = right edge). When it is
+// wider than max_width it is shortened with an ellipsis (the Core Text side of
+// NSLineBreakByTruncating*), so it never runs past its slot.
 void DrawLineFitted(CGContextRef ctx, CTLineRef line, CGFloat x, CGFloat baseline_y, CGFloat align,
                     CGFloat max_width, CTLineTruncationType truncation) {
     if (!line || max_width <= 0.0) return;
@@ -80,7 +55,7 @@ void DrawLineFitted(CGContextRef ctx, CTLineRef line, CGFloat x, CGFloat baselin
         CFDictionaryRef attrs = CFArrayGetCount(runs) > 0
                                     ? CTRunGetAttributes(static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, 0)))
                                     : nullptr;
-        CFAttributedStringRef token_str = CFAttributedStringCreate(nullptr, (__bridge CFStringRef)@"\u2026", attrs);
+        CFAttributedStringRef token_str = CFAttributedStringCreate(nullptr, (__bridge CFStringRef)@"…", attrs);
         CTLineRef token = CTLineCreateWithAttributedString(token_str);
         CFRelease(token_str);
         fitted = CTLineCreateTruncatedLine(line, max_width, truncation, token);
@@ -92,7 +67,15 @@ void DrawLineFitted(CGContextRef ctx, CTLineRef line, CGFloat x, CGFloat baselin
     if (fitted != line) CFRelease(fitted);
 }
 
-void DrawPlumbob(CGContextRef ctx, CGFloat cx, CGFloat cy, CGFloat w, CGFloat h) {
+void DrawCenteredText(CGContextRef ctx, const std::string& text, CGFloat cx, CGFloat baseline_y,
+                      CGFloat max_width, CTLineTruncationType truncation, CGFloat font_size, bool bold,
+                      CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
+    CTLineRef line = MakeTextLine(text, font_size, bold, r, g, b, a);
+    DrawLineFitted(ctx, line, cx, baseline_y, 0.5, max_width, truncation);
+    if (line) CFRelease(line);
+}
+
+void DrawPlumbob(CGContextRef ctx, CGFloat cx, CGFloat cy, CGFloat w, CGFloat h, CGFloat s) {
     const CGFloat mid_w = w * 0.5, inner_w = w * 0.19, inner_h = h * 0.14 * 0.3;
     const CGPoint top{cx, cy + h * 0.5}, bot{cx, cy - h * 0.5};
     const CGPoint left{cx - mid_w, cy}, right{cx + mid_w, cy};
@@ -112,125 +95,88 @@ void DrawPlumbob(CGContextRef ctx, CGFloat cx, CGFloat cy, CGFloat w, CGFloat h)
     tri(bot, left, in_l, 0.16, 0.76, 0.32);
     tri(bot, in_l, in_r, 0.08, 0.58, 0.22);
     tri(bot, in_r, right, 0.04, 0.40, 0.15);
+
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, top.x, top.y);
+    CGContextAddLineToPoint(ctx, right.x, right.y);
+    CGContextAddLineToPoint(ctx, bot.x, bot.y);
+    CGContextAddLineToPoint(ctx, left.x, left.y);
+    CGContextClosePath(ctx);
+    CGContextSetRGBStrokeColor(ctx, 0.75, 1.0, 0.80, 0.65);
+    CGContextSetLineWidth(ctx, 1.5 * s);
+    CGContextStrokePath(ctx);
 }
 
-// Draws g_mosaic aspect-filled (cropped, centered) into the frame, cached per render size.
-void DrawMosaicPicture(CGContextRef ctx, CGColorSpaceRef cs, uint32_t width, uint32_t height) {
-    if (!g_mosaic_scaled || g_scaled_w != width || g_scaled_h != height) {
-        if (g_mosaic_scaled) CGImageRelease(g_mosaic_scaled);
-        g_mosaic_scaled = nullptr;
-        CGContextRef sc = CGBitmapContextCreate(nullptr, width, height, 8, 0, cs,
-                                                kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
-        if (!sc) return;
-        const CGFloat iw = CGImageGetWidth(g_mosaic), ih = CGImageGetHeight(g_mosaic);
-        const CGFloat s = std::max(width / iw, height / ih);
-        CGContextSetInterpolationQuality(sc, kCGInterpolationHigh);
-        CGContextDrawImage(sc, CGRectMake((width - iw * s) * 0.5, (height - ih * s) * 0.5, iw * s, ih * s), g_mosaic);
-        g_mosaic_scaled = CGBitmapContextCreateImage(sc);
-        CGContextRelease(sc);
-        g_scaled_w = width;
-        g_scaled_h = height;
-    }
-    if (g_mosaic_scaled) CGContextDrawImage(ctx, CGRectMake(0, 0, width, height), g_mosaic_scaled);
+// Deep navy vertical gradient with a soft radial lift behind the grid.
+void DrawBackground(CGContextRef ctx, CGColorSpaceRef cs, CGFloat W, CGFloat H) {
+    const CGFloat locs[3] = {0.0, 0.55, 1.0};
+    const CGFloat cols[12] = {
+        0.03, 0.08, 0.20, 1.0,
+        0.08, 0.22, 0.48, 1.0,
+        0.04, 0.11, 0.27, 1.0,
+    };
+    CGGradientRef grad = CGGradientCreateWithColorComponents(cs, cols, locs, 3);
+    CGContextDrawLinearGradient(ctx, grad, CGPointMake(0, 0), CGPointMake(0, H), 0);
+    CGGradientRelease(grad);
+
+    const CGFloat rlocs[2] = {0.0, 1.0};
+    const CGFloat rcols[8] = {
+        0.30, 0.42, 0.85, 0.22,
+        0.30, 0.42, 0.85, 0.0,
+    };
+    CGGradientRef glow = CGGradientCreateWithColorComponents(cs, rcols, rlocs, 2);
+    CGContextDrawRadialGradient(ctx, glow, CGPointMake(W * 0.5, H * 0.5), 0, CGPointMake(W * 0.5, H * 0.5),
+                                std::max(W, H) * 0.55, 0);
+    CGGradientRelease(glow);
 }
 
-// Fallback when no ui.package is available: quiet blue/teal tiles with the plumbob in the middle.
-void DrawProceduralPicture(CGContextRef ctx, CGFloat width, CGFloat height) {
-    const CGFloat tw = width / kCols, th = height / kRows;
-    for (int i = 0; i < kTiles; ++i) {
-        const int c = i % kCols, r = i / kCols;
-        const CGFloat k = 0.5 + 0.5 * std::sin(i * 2.399); // golden-angle variation
-        CGContextSetRGBFillColor(ctx, 0.06 + 0.06 * k, 0.16 + 0.10 * k, 0.32 + 0.12 * (1.0 - k), 1.0);
-        CGContextFillRect(ctx, CGRectMake(c * tw, height - (r + 1) * th, tw, th));
-    }
-    DrawPlumbob(ctx, width * 0.5, height * 0.45, height * 0.17, height * 0.30);
-}
-
-void DrawTopBar(CGContextRef ctx, CGFloat width, CGFloat height, const BootScreenState& state) {
-    const CGFloat strip_h = 76.0, margin = 32.0;
-    CGContextSetRGBFillColor(ctx, 0.03, 0.03, 0.10, 0.78);
-    CGContextFillRect(ctx, CGRectMake(0, height - strip_h, width, strip_h));
-
-    const CGFloat bar_h = 8.0, bar_y = height - 22.0 - bar_h, bar_w = width - margin * 2.0;
-    CGPathRef track = CGPathCreateWithRoundedRect(CGRectMake(margin, bar_y, bar_w, bar_h), bar_h * 0.5, bar_h * 0.5, nullptr);
-    CGContextAddPath(ctx, track);
-    CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.14);
+// Thin glass pill; the fill goes pale green -> pale cyan.
+void DrawProgressBar(CGContextRef ctx, CGColorSpaceRef cs, CGRect track, float progress, float pulse, CGFloat s) {
+    const CGFloat r = track.size.height * 0.5;
+    AddRoundedRect(ctx, track, r);
+    CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.10);
     CGContextFillPath(ctx);
-    CGPathRelease(track);
 
-    const CGFloat fill_w = bar_w * std::clamp(state.progress, 0.0f, 1.0f);
-    if (fill_w >= bar_h) {
-        CGPathRef fill = CGPathCreateWithRoundedRect(CGRectMake(margin, bar_y, fill_w, bar_h), bar_h * 0.5, bar_h * 0.5, nullptr);
-        CGContextAddPath(ctx, fill);
-        const CGFloat glow = 0.12 * state.pulse;
-        CGContextSetRGBFillColor(ctx, 0.30 + glow, 0.86 + glow, 0.38 + glow, 1.0);
-        CGContextFillPath(ctx);
-        CGPathRelease(fill);
+    const CGFloat fill_w = track.size.width * std::clamp(progress, 0.0f, 1.0f);
+    if (fill_w >= track.size.height) {
+        const CGRect fill = CGRectMake(track.origin.x, track.origin.y, fill_w, track.size.height);
+        CGContextSaveGState(ctx);
+        AddRoundedRect(ctx, fill, r);
+        CGContextClip(ctx);
+        const CGFloat glow = 0.06 * pulse;
+        const CGFloat locs[2] = {0.0, 1.0};
+        const CGFloat cols[8] = {
+            0.80 + glow, 0.95, 0.68 + glow, 0.95,
+            0.62 + glow, 0.93, 0.92,        0.95,
+        };
+        CGGradientRef grad = CGGradientCreateWithColorComponents(cs, cols, locs, 2);
+        CGContextDrawLinearGradient(ctx, grad, fill.origin, CGPointMake(CGRectGetMaxX(track), fill.origin.y), 0);
+        CGGradientRelease(grad);
+        // Glossy top half.
+        CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 0.22);
+        CGContextFillRect(ctx, CGRectMake(fill.origin.x, CGRectGetMidY(fill), fill_w, track.size.height * 0.5));
+        CGContextRestoreGState(ctx);
     }
 
-    // Status (left) and detail (right) share one row. When both don't fit, the detail keeps
-    // its natural width up to 40 % of the row and the status gets the rest, each ellipsized
-    // inside its own slot so they never overlap.
-    const CGFloat text_y = height - strip_h + 16.0, gap = 24.0;
-    const CGFloat row_w = std::max<CGFloat>(0.0, width - margin * 2.0 - gap);
-    CTLineRef status = MakeTextLine(state.status, 17.0, true, 1.0, 1.0, 1.0, 0.96);
-    CTLineRef detail = MakeTextLine(state.detail, 13.0, false, 0.78, 0.80, 0.95, 0.85);
-    const CGFloat status_w = LineWidth(status), detail_w = LineWidth(detail);
-    CGFloat detail_slot = detail_w, status_slot = status_w;
-    if (status_w + detail_w > row_w) {
-        detail_slot = std::min(detail_w, std::max(row_w - status_w, row_w * 0.40));
-        status_slot = row_w - detail_slot;
-    }
-    DrawLineFitted(ctx, status, margin, text_y, 0.0, status_slot, kCTLineTruncationEnd);
-    // Details are mostly paths: keep both ends ("/Users/…/The Sims 2").
-    DrawLineFitted(ctx, detail, width - margin, text_y, 1.0, detail_slot, kCTLineTruncationMiddle);
-    if (status) CFRelease(status);
-    if (detail) CFRelease(detail);
+    AddRoundedRect(ctx, CGRectInset(track, 0.5 * s, 0.5 * s), r);
+    CGContextSetRGBStrokeColor(ctx, 210.0 / 255, 215.0 / 255, 1.0, 0.30);
+    CGContextSetLineWidth(ctx, 1.0 * s);
+    CGContextStrokePath(ctx);
 }
 
 } // namespace
-
-bool LoadBootMosaicFromPackage(const std::string& ui_package_path, std::string* out_info) {
-    DbpfArchive archive;
-    if (ui_package_path.empty() || !archive.Open(ui_package_path)) {
-        if (out_info) *out_info = "ui.package no encontrado";
-        return false;
-    }
-
-    std::vector<uint8_t> bytes;
-    CGImageRef chosen = nullptr;
-    for (const auto& e : archive.Entries()) {
-        if (e.type_id == kImageType && e.instance_id == kSplashInstance && archive.ReadEntryDecompressed(e, bytes)) {
-            chosen = DecodeImage(bytes);
-            break;
-        }
-    }
-    if (!chosen) {
-        if (out_info) *out_info = "ui.package sin la imagen 0xEBC1F5EF";
-        return false;
-    }
-
-    if (g_mosaic) CGImageRelease(g_mosaic);
-    if (g_mosaic_scaled) CGImageRelease(g_mosaic_scaled);
-    g_mosaic = chosen;
-    g_mosaic_scaled = nullptr;
-    if (out_info) {
-        char buf[96];
-        std::snprintf(buf, sizeof(buf), "0x%08X · %zux%zu", kSplashInstance, CGImageGetWidth(chosen), CGImageGetHeight(chosen));
-        *out_info = buf;
-    }
-    return true;
-}
 
 void RenderBootScreenBgra(
     uint32_t width,
     uint32_t height,
     const BootScreenState& state,
     void* out_bgra_pixels,
-    uint32_t pitch_bytes) {
+    uint32_t pitch_bytes,
+    float scale) {
     if (!out_bgra_pixels || width == 0 || height == 0) {
         return;
     }
+    const CGFloat s = (std::isfinite(scale) && scale > 0.0f) ? scale : 1.0;
 
     @autoreleasepool {
         CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
@@ -240,49 +186,70 @@ void RenderBootScreenBgra(
             CGColorSpaceRelease(cs);
             return;
         }
-        const CGFloat W = width, H = height;
-        CGContextSetRGBFillColor(ctx, 0.0, 0.0, 0.0, 1.0);
-        CGContextFillRect(ctx, CGRectMake(0, 0, W, H));
+        const CGFloat W = width, H = height; // pixels; Core Graphics origin is bottom-left
+        DrawBackground(ctx, cs, W, H);
 
-        if (g_mosaic) {
-            DrawMosaicPicture(ctx, cs, width, height);
-        } else {
-            DrawProceduralPicture(ctx, W, H);
-        }
+        // Layout, top to bottom: bar, grid, status, detail. Point sizes times `s`.
+        const CGFloat gap = 5.0 * s, radius = 7.0 * s;
+        const CGFloat bar_h = 8.0 * s, bar_gap = 14.0 * s;
+        const CGFloat status_size = 17.0 * s, detail_size = 13.0 * s;
+        const CGFloat text_block = 22.0 * s + status_size + 8.0 * s + detail_size;
+        const CGFloat chrome = bar_h + bar_gap + text_block;
+        const CGFloat grid_h_max = std::max<CGFloat>(H * 0.62, 1.0);
+        const CGFloat tile_by_h = (std::min(grid_h_max, H - chrome - 32.0 * s) - gap * (kRows - 1)) / kRows;
+        const CGFloat tile_by_w = (W * 0.84 - gap * (kCols - 1)) / kCols;
+        const CGFloat tile = std::max<CGFloat>(4.0, std::min(tile_by_h, tile_by_w));
+        const CGFloat grid_w = tile * kCols + gap * (kCols - 1);
+        const CGFloat grid_h = tile * kRows + gap * (kRows - 1);
+        const CGFloat block_h = chrome + grid_h;
+        const CGFloat block_top = H - (H - block_h) * 0.5; // y of the bar's top edge
+        const CGFloat gx = (W - grid_w) * 0.5;
+        const CGFloat grid_top = block_top - bar_h - bar_gap;
+        const CGFloat gy = grid_top - grid_h; // grid bottom
+        const CGFloat cx = W * 0.5, gcy = gy + grid_h * 0.5;
 
-        // Each tile owns an equal slice of progress; inside it the indigo tint fades out.
+        // Hero behind the tiles: plumbob, title, subtitle.
+        DrawPlumbob(ctx, cx, gcy + grid_h * 0.19, grid_h * 0.15, grid_h * 0.27, s);
+        DrawCenteredText(ctx, "The Sims 2", cx, gcy - grid_h * 0.10, grid_w * 0.9, kCTLineTruncationEnd,
+                         grid_h * 0.11, true, 1.0, 1.0, 1.0, 1.0);
+        DrawCenteredText(ctx, "MackyGames · Apple Silicon Metal", cx, gcy - grid_h * 0.19, grid_w * 0.9,
+                         kCTLineTruncationEnd, grid_h * 0.045, false, 0.62, 0.82, 1.0, 0.90);
+
+        // Tiles: each owns an equal slice of progress, row-major from the top-left. Inside its
+        // slice the periwinkle veil fades out; the tile being filled glows cream.
         const float p = std::clamp(state.progress, 0.0f, 1.0f);
-        const CGFloat tw = W / kCols, th = H / kRows;
-        bool next_marked = false;
-        for (int rank = 0; rank < kTiles; ++rank) {
-            const int i = kRevealOrder[rank];
-            const float clear = std::clamp(p * kTiles - rank, 0.0f, 1.0f);
-            const CGRect rect = CGRectMake((i % kCols) * tw, H - (i / kCols + 1) * th, tw, th);
+        const float pulse = std::clamp(state.pulse, 0.0f, 1.0f);
+        CGContextSetLineWidth(ctx, 1.0 * s);
+        for (int i = 0; i < kTiles; ++i) {
+            const int c = i % kCols, r = i / kCols;
+            const CGRect rect = CGRectMake(gx + c * (tile + gap), grid_top - (r + 1) * tile - r * gap, tile, tile);
+            const float clear = std::clamp(p * kTiles - i, 0.0f, 1.0f);
             if (clear < 1.0f) {
-                CGContextSetRGBFillColor(ctx, 0.17, 0.10, 0.42, 0.82 * (1.0f - clear));
-                CGContextFillRect(ctx, rect);
-                if (!next_marked) {
-                    CGContextSetRGBFillColor(ctx, 0.75, 0.70, 1.0, 0.16 * state.pulse);
-                    CGContextFillRect(ctx, rect);
-                    next_marked = true;
+                AddRoundedRect(ctx, rect, radius);
+                CGContextSetRGBFillColor(ctx, 115.0 / 255, 118.0 / 255, 198.0 / 255, 0.32 * (1.0f - clear));
+                CGContextFillPath(ctx);
+                const bool active = p * kTiles >= i && p < 1.0f;
+                if (active) {
+                    AddRoundedRect(ctx, rect, radius);
+                    CGContextSetRGBFillColor(ctx, 245.0 / 255, 248.0 / 255, 220.0 / 255, 0.35 * (0.8 + 0.2 * pulse));
+                    CGContextFillPath(ctx);
                 }
             }
+            AddRoundedRect(ctx, CGRectInset(rect, 0.5 * s, 0.5 * s), radius);
+            CGContextSetRGBStrokeColor(ctx, 210.0 / 255, 215.0 / 255, 1.0, 0.22);
+            CGContextStrokePath(ctx);
         }
 
-        // Grout lines between tiles.
-        CGContextSetRGBStrokeColor(ctx, 0.0, 0.0, 0.0, 0.55);
-        CGContextSetLineWidth(ctx, 3.0);
-        for (int c = 1; c < kCols; ++c) {
-            CGContextMoveToPoint(ctx, c * tw, 0);
-            CGContextAddLineToPoint(ctx, c * tw, H);
-        }
-        for (int r = 1; r < kRows; ++r) {
-            CGContextMoveToPoint(ctx, 0, r * th);
-            CGContextAddLineToPoint(ctx, W, r * th);
-        }
-        CGContextStrokePath(ctx);
+        DrawProgressBar(ctx, cs, CGRectMake(gx, block_top - bar_h, grid_w, bar_h), p, pulse, s);
 
-        DrawTopBar(ctx, W, H, state);
+        // Status and detail stack under the grid, each ellipsized to the grid width so they
+        // never overlap. Details are mostly paths: keep both ends ("/Users/…/The Sims 2").
+        const CGFloat status_y = gy - 22.0 * s - status_size * 0.8;
+        const CGFloat detail_y = status_y - 8.0 * s - detail_size;
+        DrawCenteredText(ctx, state.status, cx, status_y, grid_w, kCTLineTruncationEnd,
+                         status_size, true, 1.0, 1.0, 1.0, 0.96);
+        DrawCenteredText(ctx, state.detail, cx, detail_y, grid_w, kCTLineTruncationMiddle,
+                         detail_size, false, 0.72, 0.78, 0.95, 0.85);
 
         CGContextRelease(ctx);
         CGColorSpaceRelease(cs);

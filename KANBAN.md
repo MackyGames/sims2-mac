@@ -18,12 +18,12 @@
 
 ## In progress
 
-- [ ] **Pacing / vsync en `Present` (60 Hz virtuales)** para evitar que la pantalla de carga dibuje 5.700 FPS virtuales (280.000 `Present`) y le quite CPU al hilo de carga `tid=1006`
-- [ ] **Servir `Graphics Rules.sgr` propio desde `Win32Vfs`** (lección #1 del estudio de Aspyr: quitar hacks de NVIDIA y arrancar directo en el aspect ratio del monitor principal del Mac + Retina real con `backingScaleFactor`)
-- [ ] Precompilación de shaders/pipelines Metal desde manifiesto en "Preparando shaders" (cumplir regla de `AGENTS.md`: evitar compilar pipelines en caliente durante la partida)
+- [ ] **Probar `TheSims2.app` en vivo hasta el menú de barrios y entrar a un barrio 3D**: confirmar en vivo el pacing de `Present` 60 Hz, `Graphics Rules.sgr` con `dynamicRenderStrategy 2` en `1552×1008`, Retina 2×, rueda/botón medio/Ctrl+clic, skin de carga 7×5 y audio CoreAudio
 - [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente para generar `game_native.dylib` en `~/Library/Application Support/MackyGames/TheSims2/`
 
 ## Done
+
+- [x] 2026-11-29: **Pacing 60 Hz en `PresentFrame` + `Graphics Rules.sgr` vía `Win32Vfs`** (`dynamicRenderStrategy 2`, tope `2048`, resolución del monitor principal del Mac, sin workarounds de NVIDIA); **Auditoría de shaders D3D9 → Metal (lista `ASL*` de Aspyr, 0 NaNs en `rcp`/`rsq`/`log`/`pow`/`nrm`/`lit`/`cmp`) + caché en disco MSL y `MTLBinaryArchive`**; **UX macOS + Retina 2× + skin de carga fiel 7×5** (`RLIMIT_NOFILE` hasta 10.240, backbuffer Retina real, `WM_MOUSEWHEEL`, botón medio, `Ctrl+clic` → clic derecho, `WM_ACTIVATEAPP`, `SDL_DisableScreenSaver`, `Info.plist`, cuadrícula 7×5 estilo Sims 2 con throttle 20 fps)
 
 - [x] 2026-11-29: **Fibras ARM64 por hilo (`macky_fiber_switch`) + fix del spinlock `0x024a003c`** (destrabó el *fade-out* hacia el menú de barrios "Choose a Neighborhood to Play"; 5.000 M pasos bajaron a **20.3 s [−23 %]** y **`native_calls` subió ×2.4 a 13.76 M**; 60.000 M pasos sin congelarse); **Resolución y aspecto del monitor principal del Mac** (`1552×1008` en Retina 3024×1964 propagado a D3D9/Win32), recorte limpio con elipsis en barra superior de `ui_overlay.mm` y soporte `launch.cfg`. Build unificado, firma estricta y **9/9 `ctest`** en 9.12 s
 

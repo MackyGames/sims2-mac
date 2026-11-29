@@ -9,8 +9,12 @@
 #include "sims2/shader_prep.hpp"
 #include "sims2/ui_overlay.hpp"
 
+#include <sys/resource.h>
+
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
+#include <climits>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -154,25 +158,66 @@ void DrawUiFrame(
     macky::IDirect3DTexture9* ui_tex,
     uint32_t width,
     uint32_t height,
+    float scale,
     const sims2::BootScreenState& state) {
-    if (ui_tex) {
+    // The screen is drawn on the CPU (tens of MB at Retina size): redraw only when the text or
+    // progress changes, and let the pulse animate at most ~20 times per second.
+    static macky::IDirect3DTexture9* last_tex = nullptr;
+    static sims2::BootScreenState last;
+    static auto last_render = std::chrono::steady_clock::time_point{};
+    const auto now = std::chrono::steady_clock::now();
+    const bool text_changed = ui_tex != last_tex || state.status != last.status || state.detail != last.detail;
+    const bool motion_due = (state.progress != last.progress || std::fabs(state.pulse - last.pulse) > 0.02f) &&
+                            now - last_render >= std::chrono::milliseconds(50);
+    if (ui_tex && (text_changed || motion_due)) {
         macky::D3DLOCKED_RECT lr{};
         if (ui_tex->LockRect(0, &lr, nullptr, 0) == macky::D3D_OK) {
-            sims2::RenderBootScreenBgra(width, height, state, lr.pBits, static_cast<uint32_t>(lr.Pitch));
+            sims2::RenderBootScreenBgra(width, height, state, lr.pBits, static_cast<uint32_t>(lr.Pitch), scale);
             ui_tex->UnlockRect(0);
+            last_tex = ui_tex;
+            last = state;
+            last_render = now;
         }
     }
     PresentTexturedQuad(device, ui_tex, 1.0f, 1.0f);
 }
 
-std::string FindBaseUiPackage(const std::string& game_root) {
-    if (game_root.empty()) return {};
-    for (const char* rel : {"/Base/TSData/Res/UI/ui.package",                 // Legacy Collection (Steam)
-                            "/Double Deluxe/Base/TSData/Res/UI/ui.package"}) { // Ultimate Collection (EA)
-        std::error_code ec;
-        if (fs::exists(game_root + rel, ec)) return game_root + rel;
+// macOS starts processes with a soft limit of 256 descriptors; the engine opens hundreds of
+// .package files across the EPs/SPs plus Downloads, and CreateFileA would fail silently.
+// The kernel refuses rlim_cur above OPEN_MAX (10240) even when rlim_max is RLIM_INFINITY.
+void RaiseOpenFileLimit() {
+    rlimit rl{};
+    if (getrlimit(RLIMIT_NOFILE, &rl) != 0) {
+        std::cerr << "[TheSims2] getrlimit(RLIMIT_NOFILE) fallo: " << std::strerror(errno) << "\n";
+        return;
     }
-    return {};
+    const rlim_t before = rl.rlim_cur;
+    const rlim_t target = std::min<rlim_t>(rl.rlim_max, 10240);
+    if (target <= before) {
+        std::cout << "[TheSims2] descriptores de archivo: " << before << " (sin cambios)\n";
+        return;
+    }
+    rl.rlim_cur = target;
+    if (setrlimit(RLIMIT_NOFILE, &rl) != 0) {
+        rl.rlim_cur = std::min<rlim_t>(rl.rlim_max, OPEN_MAX);
+        if (rl.rlim_cur <= before || setrlimit(RLIMIT_NOFILE, &rl) != 0) {
+            std::cerr << "[TheSims2] no se pudo subir RLIMIT_NOFILE desde " << before << ": " << std::strerror(errno) << "\n";
+            return;
+        }
+    }
+    std::cout << "[TheSims2] descriptores de archivo: " << before << " -> " << rl.rlim_cur << "\n";
+}
+
+// Win32 MK_* flags for the buttons SDL reports as held (wParam of WM_MOUSEMOVE and friends).
+uint32_t MouseKeyFlags(uint32_t sdl_buttons, bool left_is_right) {
+    uint32_t mk = 0;
+    if (sdl_buttons & SDL_BUTTON_LMASK) mk |= left_is_right ? 0x0002u : 0x0001u; // MK_LBUTTON / MK_RBUTTON
+    if (sdl_buttons & SDL_BUTTON_RMASK) mk |= 0x0002u;                           // MK_RBUTTON
+    if (sdl_buttons & SDL_BUTTON_MMASK) mk |= 0x0010u;                           // MK_MBUTTON
+    const SDL_Keymod mod = SDL_GetModState();
+    if (mod & KMOD_SHIFT) mk |= 0x0004u; // MK_SHIFT
+    if ((mod & KMOD_CTRL) && !left_is_right) mk |= 0x0008u; // MK_CONTROL (not while Ctrl stands in for the right button)
+    return mk;
 }
 
 void RegSetSz(macky::HKEY hk, const char* name, const std::string& value) {
@@ -334,6 +379,8 @@ int main(int argc, char** argv) {
         if (native_module.empty()) native_module = cfg.native_module;
     }
 
+    RaiseOpenFileLimit();
+
     std::error_code ec;
     fs::create_directories(app_support_dir, ec);
 
@@ -341,6 +388,7 @@ int main(int argc, char** argv) {
         std::cerr << "[TheSims2] SDL_Init failed: " << SDL_GetError() << "\n";
         return 1;
     }
+    SDL_DisableScreenSaver(); // keep the display awake while the game runs (re-enabled on exit)
 
     const WindowSize win_size = PickWindowSizeForPrimaryDisplay();
     const uint32_t kWidth = win_size.w;
@@ -361,10 +409,23 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    // Retina: the back buffer and the loading-screen texture use the drawable's real pixels
+    // (2x on Retina), while the game's virtual desktop and the mouse mapping stay in points.
+    // SDL2 answers SDL_Metal_GetDrawableSize with the point size until a Metal view exists
+    // (macky-core creates it inside CreateDevice), so take the larger of it and the window's
+    // pixel size.
+    int drawable_w = 0, drawable_h = 0, pixel_w = 0, pixel_h = 0;
+    SDL_Metal_GetDrawableSize(window, &drawable_w, &drawable_h);
+    SDL_GetWindowSizeInPixels(window, &pixel_w, &pixel_h);
+    const uint32_t kPxWidth = static_cast<uint32_t>(std::max({drawable_w, pixel_w, static_cast<int>(kWidth)}));
+    const uint32_t kPxHeight = static_cast<uint32_t>(std::max({drawable_h, pixel_h, static_cast<int>(kHeight)}));
+    const float kPxScale = static_cast<float>(kPxWidth) / static_cast<float>(kWidth);
+    std::cout << "[TheSims2] backbuffer Metal: " << kPxWidth << "x" << kPxHeight << " px (escala " << kPxScale << "x)\n";
+
     macky::IDirect3D9* d3d = macky::Direct3DCreate9(macky::D3D_SDK_VERSION);
     macky::D3DPRESENT_PARAMETERS pp{};
-    pp.BackBufferWidth = kWidth;
-    pp.BackBufferHeight = kHeight;
+    pp.BackBufferWidth = kPxWidth;
+    pp.BackBufferHeight = kPxHeight;
     pp.Windowed = 1;
     pp.hDeviceWindow = window;
 
@@ -372,19 +433,28 @@ int main(int argc, char** argv) {
     if (!d3d || d3d->CreateDevice(macky::D3DADAPTER_DEFAULT, macky::D3DDEVTYPE::HAL, window, 0, &pp, &device) != macky::D3D_OK) {
         if (d3d) d3d->Release();
         SDL_DestroyWindow(window);
+        SDL_EnableScreenSaver();
         SDL_Quit();
         return 1;
     }
+    {
+        int w = 0, h = 0;
+        SDL_Metal_GetDrawableSize(window, &w, &h);
+        if (w > 0 && h > 0 && (static_cast<uint32_t>(w) != kPxWidth || static_cast<uint32_t>(h) != kPxHeight)) {
+            std::cerr << "[TheSims2] aviso: el drawable Metal mide " << w << "x" << h << " px, el backbuffer "
+                      << kPxWidth << "x" << kPxHeight << "\n";
+        }
+    }
 
     macky::IDirect3DTexture9* ui_tex = nullptr;
-    device->CreateTexture(kWidth, kHeight, 1, 0, macky::D3DFMT_A8R8G8B8, 0, &ui_tex, nullptr);
+    device->CreateTexture(kPxWidth, kPxHeight, 1, 0, macky::D3DFMT_A8R8G8B8, 0, &ui_tex, nullptr);
 
     // Step 1: Show initial screen immediately (Apple HIG loading-and-progress)
     sims2::BootScreenState ui_state;
     ui_state.status = "Verificando archivos y carpeta de partidas...";
     ui_state.detail = "Guardados: " + docs_dir;
     ui_state.progress = 0.04f;
-    DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+    DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
 
     macky::Win32Vfs::Instance().SetDocumentsRoot(docs_dir);
     const std::string game_root = DetectUserGameRoot();
@@ -394,16 +464,10 @@ int main(int argc, char** argv) {
     const bool is_uc = !game_root.empty() && fs::exists(game_root + "/Fun with Pets/SP9", ec);
     SeedSims2Registry(game_root, is_uc);
 
-    // Step 1b: mosaic picture straight from the user's ui.package (nothing is bundled).
-    ui_state.status = "Cargando mosaicos de interfaz desde ui.package...";
+    ui_state.status = "Buscando la carpeta del juego...";
     ui_state.detail = game_root.empty() ? "Sin carpeta del juego (define SIMS2_GAME_DIR)" : game_root;
-    ui_state.progress = 0.10f;
-    DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
-    std::string mosaic_info;
-    const bool mosaic_ok = sims2::LoadBootMosaicFromPackage(FindBaseUiPackage(game_root), &mosaic_info);
-    ui_state.detail = (mosaic_ok ? "Mosaico " : "Mosaico procedural: ") + mosaic_info;
-    ui_state.progress = 0.16f;
-    DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+    ui_state.progress = 0.12f;
+    DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
 
     macky::MEMORYSTATUS mem{};
     macky::GlobalMemoryStatus(&mem);
@@ -418,7 +482,7 @@ int main(int argc, char** argv) {
     // Step 2: Prepare shaders with live status
     ui_state.status = "Preparando shaders para Metal...";
     ui_state.progress = 0.20f;
-    DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+    DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
 
     sims2::ShaderPrepStats shader_stats{};
     if (!game_root.empty()) {
@@ -441,7 +505,7 @@ int main(int argc, char** argv) {
                     ui_state.status = "Preparando shaders para Metal (" + std::to_string(st.translated_ok) + " traducidos)...";
                     ui_state.detail = "Materials.package: script " + std::to_string(done) + " de " + std::to_string(total);
                     ui_state.progress = 0.20f + 0.35f * (total ? static_cast<float>(done) / total : 1.0f);
-                    DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+                    DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
                 });
         }
     }
@@ -449,7 +513,7 @@ int main(int argc, char** argv) {
     // Step 3: Load & probe Sims2EP9.exe via X86HybridExecutor
     ui_state.status = "Cargando ejecutable PE32 (Sims2EP9.exe)...";
     ui_state.progress = 0.58f;
-    DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+    DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
 
     std::string exe_path;
     if (!exe_override.empty() && fs::exists(exe_override, ec)) {
@@ -562,6 +626,8 @@ int main(int argc, char** argv) {
         macky::IDirect3DTexture9* game_tex = nullptr;
         uint32_t game_tex_w = 0, game_tex_h = 0;
         uint64_t uploaded_seq = 0;
+        bool left_is_right = false; // current left-button press is a Ctrl+click standing in for the right button
+        float wheel_accum = 0.0f;   // fractional WHEEL_DELTA units not yet sent
         const auto worker_start = std::chrono::steady_clock::now();
 
         while (!hybrid_done.load()) {
@@ -580,31 +646,78 @@ int main(int argc, char** argv) {
                             ex->PostHostWindowEvent(0x0102u, vk, 0x00000001u); // WM_CHAR
                         }
                     }
-                } else if (ex && (event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP)) {
+                } else if (ex && event.type == SDL_WINDOWEVENT &&
+                           (event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED ||
+                            event.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
+                    // WM_ACTIVATEAPP: wParam 1 = this app is now active, 0 = another app took focus.
+                    const bool gained = event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED;
+                    ex->PostHostWindowEvent(0x001Cu, gained ? 1u : 0u, 0u);
+                } else if (ex && (event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEBUTTONDOWN ||
+                                  event.type == SDL_MOUSEBUTTONUP || event.type == SDL_MOUSEWHEEL)) {
                     const uint32_t gw = game_tex_w ? game_tex_w : 800u;
                     const uint32_t gh = game_tex_h ? game_tex_h : 600u;
-                    // SDL reports window points; map them through the same letterboxed viewport we draw.
+                    // SDL reports window points (kWidth x kHeight logical, not Retina pixels); map
+                    // them through the same letterboxed viewport we draw.
                     int win_w = 0, win_h = 0;
                     SDL_GetWindowSize(window, &win_w, &win_h);
                     const Viewport vp = FitViewport(static_cast<float>(win_w), static_cast<float>(win_h),
                                                     static_cast<float>(gw), static_cast<float>(gh));
-                    const float mx = static_cast<float>((event.type == SDL_MOUSEMOTION) ? event.motion.x : event.button.x);
-                    const float my = static_cast<float>((event.type == SDL_MOUSEMOTION) ? event.motion.y : event.button.y);
+                    float mx = 0.0f, my = 0.0f;
+                    if (event.type == SDL_MOUSEMOTION) {
+                        mx = static_cast<float>(event.motion.x);
+                        my = static_cast<float>(event.motion.y);
+                    } else if (event.type == SDL_MOUSEWHEEL) {
+                        mx = static_cast<float>(event.wheel.mouseX);
+                        my = static_cast<float>(event.wheel.mouseY);
+                    } else {
+                        mx = static_cast<float>(event.button.x);
+                        my = static_cast<float>(event.button.y);
+                    }
                     const bool inside = mx >= vp.x && mx < vp.x + vp.w && my >= vp.y && my < vp.y + vp.h;
-                    if (!inside && event.type != SDL_MOUSEMOTION) {
-                        continue; // clicks on the black bars don't reach the game
+                    if (!inside && (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEWHEEL)) {
+                        continue; // clicks and scrolls on the black bars don't reach the game
                     }
                     const uint32_t gx = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((mx - vp.x) * gw / vp.w), 0, static_cast<int>(gw - 1)));
                     const uint32_t gy = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((my - vp.y) * gh / vp.h), 0, static_cast<int>(gh - 1)));
                     const uint32_t lp = (gy << 16) | (gx & 0xFFFFu);
+                    const uint32_t held = SDL_GetMouseState(nullptr, nullptr);
                     if (event.type == SDL_MOUSEMOTION) {
-                        ex->PostHostWindowEvent(0x0200u, 0u, lp);
-                    } else if (event.button.button == SDL_BUTTON_LEFT) {
-                        ex->PostHostWindowEvent((event.type == SDL_MOUSEBUTTONDOWN) ? 0x0201u : 0x0202u,
-                                                (event.type == SDL_MOUSEBUTTONDOWN) ? 1u : 0u, lp);
-                    } else if (event.button.button == SDL_BUTTON_RIGHT) {
-                        ex->PostHostWindowEvent((event.type == SDL_MOUSEBUTTONDOWN) ? 0x0204u : 0x0205u,
-                                                (event.type == SDL_MOUSEBUTTONDOWN) ? 2u : 0u, lp);
+                        ex->PostHostWindowEvent(0x0200u, MouseKeyFlags(event.motion.state, left_is_right), lp);
+                    } else if (event.type == SDL_MOUSEWHEEL) {
+                        // WM_MOUSEWHEEL: HIWORD(wParam) = signed delta in WHEEL_DELTA (120) units,
+                        // positive = away from the user; lParam = screen coordinates (the guest's
+                        // desktop and client origin coincide, so the game-space point is used).
+                        // Trackpads send fractional steps: accumulate them so slow pinches/scrolls still zoom.
+                        const float dir = (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) ? -1.0f : 1.0f;
+                        wheel_accum += event.wheel.preciseY * dir * 120.0f;
+                        const int delta = static_cast<int>(wheel_accum);
+                        if (delta != 0) {
+                            wheel_accum -= static_cast<float>(delta);
+                            const int16_t d16 = static_cast<int16_t>(std::clamp(delta, -32768, 32767));
+                            const uint32_t wp = (static_cast<uint32_t>(static_cast<uint16_t>(d16)) << 16) |
+                                                (MouseKeyFlags(held, left_is_right) & 0xFFFFu);
+                            ex->PostHostWindowEvent(0x020Au, wp, lp);
+                        }
+                    } else {
+                        const bool down = event.type == SDL_MOUSEBUTTONDOWN;
+                        uint8_t button = event.button.button;
+                        // Mac trackpads: Ctrl + click is a right click. The release follows the press
+                        // even if Ctrl is let go first, so the game never sees a stuck button.
+                        if (button == SDL_BUTTON_LEFT) {
+                            if (down) left_is_right = (SDL_GetModState() & KMOD_CTRL) != 0;
+                            if (left_is_right) button = SDL_BUTTON_RIGHT;
+                            if (!down) left_is_right = false;
+                        }
+                        uint32_t mk = MouseKeyFlags(held, left_is_right && down);
+                        if (down) mk |= (button == SDL_BUTTON_LEFT) ? 0x0001u : (button == SDL_BUTTON_RIGHT) ? 0x0002u
+                                      : (button == SDL_BUTTON_MIDDLE) ? 0x0010u : 0u; // the pressed button is held
+                        if (button == SDL_BUTTON_LEFT) {
+                            ex->PostHostWindowEvent(down ? 0x0201u : 0x0202u, mk, lp);       // WM_LBUTTONDOWN/UP
+                        } else if (button == SDL_BUTTON_RIGHT) {
+                            ex->PostHostWindowEvent(down ? 0x0204u : 0x0205u, mk, lp);       // WM_RBUTTONDOWN/UP
+                        } else if (button == SDL_BUTTON_MIDDLE) {
+                            ex->PostHostWindowEvent(down ? 0x0207u : 0x0208u, mk, lp);       // WM_MBUTTONDOWN/UP
+                        }
                     }
                 }
             }
@@ -637,10 +750,10 @@ int main(int argc, char** argv) {
             }
 
             if (game_tex) {
-                // Back buffer is kWidth x kHeight; keep the game's aspect ratio inside it.
-                const Viewport vp = FitViewport(static_cast<float>(kWidth), static_cast<float>(kHeight),
+                // Back buffer is kPxWidth x kPxHeight pixels; keep the game's aspect ratio inside it.
+                const Viewport vp = FitViewport(static_cast<float>(kPxWidth), static_cast<float>(kPxHeight),
                                                 static_cast<float>(game_tex_w), static_cast<float>(game_tex_h));
-                PresentTexturedQuad(device, game_tex, vp.w / kWidth, vp.h / kHeight);
+                PresentTexturedQuad(device, game_tex, vp.w / kPxWidth, vp.h / kPxHeight);
             } else {
                 // Live milestone while the worker runs; the engine phase pulses and counts seconds
                 // until the first Present arrives, so a long boot never looks frozen.
@@ -660,7 +773,7 @@ int main(int argc, char** argv) {
                     ui_state.detail = std::to_string(static_cast<int>(t)) + " s · esperando el primer cuadro";
                     ui_state.progress = 0.74f + 0.24f * (1.0f - std::exp(-t / 45.0f));
                 }
-                DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+                DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
             }
             SDL_Delay(16);
         }
@@ -677,7 +790,7 @@ int main(int argc, char** argv) {
                       " · Presiona Esc para salir";
     ui_state.progress = 1.0f;
     ui_state.pulse = 0.0f;
-    DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+    DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
 
     std::cout << "[TheSims2.app] RAM=" << ram_mb << "MB | VRAM=" << vram_mb << "MB"
               << " | SpeakerCfg=" << speaker_cfg
@@ -695,7 +808,7 @@ int main(int argc, char** argv) {
                 running = false;
             }
         }
-        DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+        DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
         ++frames;
         if ((smoke_test || run_full_hybrid) && frames >= 3) {
             running = false;
@@ -707,6 +820,7 @@ int main(int argc, char** argv) {
     device->Release();
     d3d->Release();
     SDL_DestroyWindow(window);
+    SDL_EnableScreenSaver();
     SDL_Quit();
     return 0;
 }
