@@ -11,17 +11,20 @@
   6. Pantalla "Preparando juego" al instalar.
   El código de SecuROM se traduce tal como corre (bytes en memoria, no los del archivo)
 - [ ] Velocidad del intérprete (~80 M pasos/s; 150.000 M pasos toman ~30 min): **no invertir de más en optimizar el intérprete ni meter JIT puro** (prohibido en `macky-core/AGENTS.md`); la solución es la recompilación estática/híbrida a ARM64 usando `MACKY_COVERAGE`
-- [ ] Despacho SEH real en `RaiseException` (recorrer `fs:[0]` y llamar a los manejadores) para excepciones C++ `0xE06D7363` que el juego atrapa a propósito
 - [ ] Integración legítima con Steamworks SDK de macOS (`libsteam_api.dylib`) para *Legacy Collection*
 - [ ] Revisar estrategia de arranque para *EA Ultimate Collection* (`.ooa`)
 - [ ] Soporte para Body Shop (`TS2BodyShop.exe`) y réplica nativa en Mac de `PackageInstaller` (`.Sims2Pack`)
 
 ## In progress
 
-- [ ] **Probar `TheSims2.app` en vivo hasta el menú de barrios y entrar a un barrio 3D**: confirmar en vivo el pacing de `Present` 60 Hz, `Graphics Rules.sgr` con `dynamicRenderStrategy 2` en `1552×1008`, Retina 2×, rueda/botón medio/Ctrl+clic, skin de carga 7×5 y audio CoreAudio
+- [ ] **Probar `TheSims2.app` en vivo tras limpieza de `EA Games` + `shader_cache`:** confirmar barrios por defecto (`N001..N003`), terrenos `.sc4`, resolución nativa **`1552×1008`** sin barras, *Learn to Play* sin crash y audio CoreAudio limpio
+- [ ] **`DeleteFileA/W`, `MoveFileA/W` y `SetEndOfFile` reales** en `x86_shims_kernel.cpp` + `Win32Vfs` (hoy son stubs; necesarios para guardar partidas y limpiar `TempDBSegmentPackedFile_*.tmp`)
+- [ ] Optimizar velocidad del código ARM64 generado (registros `eax..edi` en variables locales + ampliar cobertura del barrio 3D) para que el intro de EA y el 3D corran fluidos a 60 fps
 - [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente para generar `game_native.dylib` en `~/Library/Application Support/MackyGames/TheSims2/`
 
 ## Done
+
+- [x] 2026-11-29: **Menú principal 100 % interactivo alcanzado en vivo** ("Choose a Neighborhood to Play" + *Create Custom Neighborhood*, 206.9 M llamadas ARM64, 100 % Metal GPU); **SEH real en `RaiseException` + `RtlUnwind` + `LiftedAbandon` + `StackBase`/`StackLimit` reales en TEB**; **`CreateDirectoryA/W`, `CopyFileA/W` atómicos y `FindFirstFile*` reales** (desbloquea copia de `N001..N003` y listado de `SC4Terrains`); **Audio CoreAudio limpio** (rampas de 10 ms, colchón 400 ms / arranque 250 ms, tope 50 ms por salto) y recuperación limpia de `MTLBinaryArchive`. Build unificado, firma estricta y **9/9 `ctest`** en 8.18 s
 
 - [x] 2026-11-29: **Pacing 60 Hz en `PresentFrame` + `Graphics Rules.sgr` vía `Win32Vfs`** (`dynamicRenderStrategy 2`, tope `2048`, resolución del monitor principal del Mac, sin workarounds de NVIDIA); **Auditoría de shaders D3D9 → Metal (lista `ASL*` de Aspyr, 0 NaNs en `rcp`/`rsq`/`log`/`pow`/`nrm`/`lit`/`cmp`) + caché en disco MSL y `MTLBinaryArchive`**; **UX macOS + Retina 2× + skin de carga fiel 7×5** (`RLIMIT_NOFILE` hasta 10.240, backbuffer Retina real, `WM_MOUSEWHEEL`, botón medio, `Ctrl+clic` → clic derecho, `WM_ACTIVATEAPP`, `SDL_DisableScreenSaver`, `Info.plist`, cuadrícula 7×5 estilo Sims 2 con throttle 20 fps)
 
