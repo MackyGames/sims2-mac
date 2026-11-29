@@ -70,6 +70,42 @@ void TestSyntheticDbpfAndRefPack(const fs::path& game_root) {
     archive.Close();
 }
 
+void TestIndexMinor1Uses20ByteEntries(const fs::path& game_root) {
+    // Same layout as ui.package (index minor 1): 20-byte entries without the second instance word.
+    const std::vector<uint8_t> payload = {'T', 'G', 'A', '!'};
+    const uint32_t data_offset = 96;
+    const uint32_t idx_offset = data_offset + static_cast<uint32_t>(payload.size());
+    std::vector<uint8_t> dbpf(idx_offset + 20, 0);
+    std::memcpy(dbpf.data(), "DBPF", 4);
+    WriteU32(dbpf, 4, 1);
+    WriteU32(dbpf, 8, 1);
+    WriteU32(dbpf, 32, 7);
+    WriteU32(dbpf, 36, 1);
+    WriteU32(dbpf, 40, idx_offset);
+    WriteU32(dbpf, 44, 20);
+    WriteU32(dbpf, 60, 1); // index minor 1
+    std::memcpy(dbpf.data() + data_offset, payload.data(), payload.size());
+    WriteU32(dbpf, idx_offset + 0, 0x856DDBACu);
+    WriteU32(dbpf, idx_offset + 4, 0x499DB772u);
+    WriteU32(dbpf, idx_offset + 8, 0xEBC1F5EFu);
+    WriteU32(dbpf, idx_offset + 12, data_offset);
+    WriteU32(dbpf, idx_offset + 16, static_cast<uint32_t>(payload.size()));
+
+    fs::create_directories(game_root / "TSData" / "Res" / "UI");
+    {
+        std::ofstream out(game_root / "TSData" / "Res" / "UI" / "ui.package", std::ios::binary);
+        out.write(reinterpret_cast<const char*>(dbpf.data()), static_cast<std::streamsize>(dbpf.size()));
+    }
+
+    sims2::DbpfArchive archive;
+    assert(archive.Open("C:\\tsdata\\res\\ui\\ui.package"));
+    assert(archive.Entries().size() == 1);
+    assert(archive.Entries()[0].instance_id == 0xEBC1F5EFu);
+    std::vector<uint8_t> data;
+    assert(archive.ReadEntryDecompressed(archive.Entries()[0], data));
+    assert(data == payload);
+}
+
 } // namespace
 
 int main() {
@@ -79,6 +115,7 @@ int main() {
 
     macky::Win32Vfs::Instance().SetGameRoot(temp_dir.string());
     TestSyntheticDbpfAndRefPack(temp_dir);
+    TestIndexMinor1Uses20ByteEntries(temp_dir);
 
     fs::remove_all(temp_dir);
     std::cout << "[test_dbpf] All DBPF + RefPack tests passed.\n";

@@ -60,7 +60,8 @@ bool ShaderPreparer::PrepareFromPackage(
     const std::string& package_path,
     const std::string& manifest_out_path,
     const std::string& local_msl_cache_dir,
-    ShaderPrepStats& out_stats) const {
+    ShaderPrepStats& out_stats,
+    const ProgressFn& on_progress) const {
     out_stats = ShaderPrepStats{};
 
     DbpfArchive archive;
@@ -84,10 +85,20 @@ bool ShaderPreparer::PrepareFromPackage(
     std::unordered_set<uint64_t> seen_hashes;
     macky::D3D9ShaderTranslator translator;
 
+    size_t total_scripts = 0;
+    for (const auto& entry : archive.Entries()) {
+        total_scripts += (entry.type_id == 0xCD7FE87Au) ? 1 : 0;
+    }
+    size_t scripts_seen = 0;
+
     for (const auto& entry : archive.Entries()) {
         if (entry.type_id != 0xCD7FE87Au) {
             continue;
         }
+        if (on_progress) {
+            on_progress(scripts_seen, total_scripts, out_stats);
+        }
+        ++scripts_seen;
         std::vector<uint8_t> data;
         if (!archive.ReadEntryDecompressed(entry, data)) {
             continue;
@@ -134,6 +145,10 @@ bool ShaderPreparer::PrepareFromPackage(
                 manifest.push_back({h, res.profile.empty() ? "unknown" : res.profile, "unknown", "unsupported"});
             }
         }
+    }
+
+    if (on_progress) {
+        on_progress(total_scripts, total_scripts, out_stats);
     }
 
     std::ofstream mf(manifest_out_path);

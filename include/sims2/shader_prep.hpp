@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -27,11 +28,15 @@ struct ShaderManifestEntry {
  */
 class ShaderPreparer {
 public:
+    // Called after each material script: (scripts processed, total scripts, running stats).
+    using ProgressFn = std::function<void(size_t, size_t, const ShaderPrepStats&)>;
+
     bool PrepareFromPackage(
         const std::string& package_path,
         const std::string& manifest_out_path,
         const std::string& local_msl_cache_dir,
-        ShaderPrepStats& out_stats) const;
+        ShaderPrepStats& out_stats,
+        const ProgressFn& on_progress = {}) const;
 };
 
 } // namespace sims2

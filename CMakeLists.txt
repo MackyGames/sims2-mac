@@ -43,6 +43,7 @@ target_link_libraries(TheSims2
         "-framework CoreGraphics"
         "-framework CoreText"
         "-framework Foundation"
+        "-framework ImageIO"
 )
 
 add_custom_command(TARGET TheSims2 POST_BUILD

@@ -45,7 +45,9 @@ bool DbpfArchive::Open(const std::string& win_or_posix_path) {
     const uint32_t idx_count = ReadU32LE(hdr + 36);
     const uint32_t idx_offset = ReadU32LE(hdr + 40);
     const uint32_t idx_minor = ReadU32LE(hdr + 60);
-    const uint32_t entry_stride = (idx_minor == 0) ? 20u : 24u;
+    // Index 7.0 and 7.1 (minor 0/1) use 20-byte entries; only 7.2 (minor 2) adds the second
+    // instance word. Base/EP ui.package are minor 1 (index size / count = 20), Materials.package is minor 2.
+    const uint32_t entry_stride = (idx_minor == 2) ? 24u : 20u;
 
     if (idx_count > 0) {
         if (macky::SetFilePointer(h, static_cast<macky::LONG>(idx_offset), nullptr, macky::FILE_BEGIN) == macky::INVALID_SET_FILE_POINTER) {

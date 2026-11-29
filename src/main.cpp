@@ -9,7 +9,10 @@
 #include "sims2/shader_prep.hpp"
 #include "sims2/ui_overlay.hpp"
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -53,6 +56,37 @@ std::string DetectUserGameRoot() {
     return {};
 }
 
+// Largest rectangle with the game's aspect ratio, centered in the window (pillarbox/letterbox).
+struct Viewport {
+    float x, y, w, h;
+};
+
+Viewport FitViewport(float win_w, float win_h, float game_w, float game_h) {
+    const float scale = std::min(win_w / game_w, win_h / game_h);
+    const float w = game_w * scale, h = game_h * scale;
+    return {(win_w - w) * 0.5f, (win_h - h) * 0.5f, w, h};
+}
+
+// Clears to black and draws `tex` on a centered quad covering `half_w` x `half_h` in NDC.
+void PresentTexturedQuad(macky::IDirect3DDevice9* device, macky::IDirect3DTexture9* tex, float half_w, float half_h) {
+    const macky::D3DCOLOR white = macky::D3DCOLOR_XRGB(255, 255, 255);
+    const FullscreenVertex quad[6] = {
+        {-half_w,  half_h, 0.0f, white, 0.0f, 0.0f},
+        { half_w,  half_h, 0.0f, white, 1.0f, 0.0f},
+        { half_w, -half_h, 0.0f, white, 1.0f, 1.0f},
+        {-half_w,  half_h, 0.0f, white, 0.0f, 0.0f},
+        { half_w, -half_h, 0.0f, white, 1.0f, 1.0f},
+        {-half_w, -half_h, 0.0f, white, 0.0f, 1.0f},
+    };
+    device->Clear(0, nullptr, macky::D3DCLEAR_TARGET, macky::D3DCOLOR_XRGB(0, 0, 0), 1.0f, 0);
+    device->BeginScene();
+    device->SetTexture(0, tex);
+    device->SetFVF(macky::D3DFVF_XYZ | macky::D3DFVF_DIFFUSE | macky::D3DFVF_TEX1);
+    device->DrawPrimitiveUP(macky::D3DPRIMITIVETYPE::TRIANGLELIST, 2, quad, sizeof(FullscreenVertex));
+    device->EndScene();
+    device->Present(nullptr, nullptr, nullptr, nullptr);
+}
+
 void DrawUiFrame(
     macky::IDirect3DDevice9* device,
     macky::IDirect3DTexture9* ui_tex,
@@ -66,23 +100,17 @@ void DrawUiFrame(
             ui_tex->UnlockRect(0);
         }
     }
+    PresentTexturedQuad(device, ui_tex, 1.0f, 1.0f);
+}
 
-    const FullscreenVertex quad[6] = {
-        {-1.0f,  1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 0.0f, 0.0f},
-        { 1.0f,  1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 1.0f, 0.0f},
-        { 1.0f, -1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 1.0f, 1.0f},
-        {-1.0f,  1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 0.0f, 0.0f},
-        { 1.0f, -1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 1.0f, 1.0f},
-        {-1.0f, -1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 0.0f, 1.0f},
-    };
-
-    device->Clear(0, nullptr, macky::D3DCLEAR_TARGET, macky::D3DCOLOR_XRGB(8, 20, 52), 1.0f, 0);
-    device->BeginScene();
-    device->SetTexture(0, ui_tex);
-    device->SetFVF(macky::D3DFVF_XYZ | macky::D3DFVF_DIFFUSE | macky::D3DFVF_TEX1);
-    device->DrawPrimitiveUP(macky::D3DPRIMITIVETYPE::TRIANGLELIST, 2, quad, sizeof(FullscreenVertex));
-    device->EndScene();
-    device->Present(nullptr, nullptr, nullptr, nullptr);
+std::string FindBaseUiPackage(const std::string& game_root) {
+    if (game_root.empty()) return {};
+    for (const char* rel : {"/Base/TSData/Res/UI/ui.package",                 // Legacy Collection (Steam)
+                            "/Double Deluxe/Base/TSData/Res/UI/ui.package"}) { // Ultimate Collection (EA)
+        std::error_code ec;
+        if (fs::exists(game_root + rel, ec)) return game_root + rel;
+    }
+    return {};
 }
 
 void RegSetSz(macky::HKEY hk, const char* name, const std::string& value) {
@@ -281,7 +309,7 @@ int main(int argc, char** argv) {
     sims2::BootScreenState ui_state;
     ui_state.status = "Verificando archivos y carpeta de partidas...";
     ui_state.detail = "Guardados: " + docs_dir;
-    ui_state.progress = 0.20f;
+    ui_state.progress = 0.04f;
     DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
 
     macky::Win32Vfs::Instance().SetDocumentsRoot(docs_dir);
@@ -291,6 +319,17 @@ int main(int argc, char** argv) {
     }
     const bool is_uc = !game_root.empty() && fs::exists(game_root + "/Fun with Pets/SP9", ec);
     SeedSims2Registry(game_root, is_uc);
+
+    // Step 1b: mosaic picture straight from the user's ui.package (nothing is bundled).
+    ui_state.status = "Cargando mosaicos de interfaz desde ui.package...";
+    ui_state.detail = game_root.empty() ? "Sin carpeta del juego (define SIMS2_GAME_DIR)" : game_root;
+    ui_state.progress = 0.10f;
+    DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+    std::string mosaic_info;
+    const bool mosaic_ok = sims2::LoadBootMosaicFromPackage(FindBaseUiPackage(game_root), &mosaic_info);
+    ui_state.detail = (mosaic_ok ? "Mosaico " : "Mosaico procedural: ") + mosaic_info;
+    ui_state.progress = 0.16f;
+    DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
 
     macky::MEMORYSTATUS mem{};
     macky::GlobalMemoryStatus(&mem);
@@ -304,7 +343,7 @@ int main(int argc, char** argv) {
 
     // Step 2: Prepare shaders with live status
     ui_state.status = "Preparando shaders para Metal...";
-    ui_state.progress = 0.55f;
+    ui_state.progress = 0.20f;
     DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
 
     sims2::ShaderPrepStats shader_stats{};
@@ -314,17 +353,28 @@ int main(int argc, char** argv) {
         const std::string pkg_to_use = fs::exists(mat_pkg, ec) ? mat_pkg : (fs::exists(alt_pkg, ec) ? alt_pkg : "");
         if (!pkg_to_use.empty()) {
             sims2::ShaderPreparer preparer;
+            auto last_draw = std::chrono::steady_clock::now();
             preparer.PrepareFromPackage(
                 pkg_to_use,
                 app_support_dir + "/manifest.tsv",
                 app_support_dir + "/shader_cache",
-                shader_stats);
+                shader_stats,
+                [&](size_t done, size_t total, const sims2::ShaderPrepStats& st) {
+                    const auto now = std::chrono::steady_clock::now();
+                    if (done != total && now - last_draw < std::chrono::milliseconds(33)) return;
+                    last_draw = now;
+                    SDL_PumpEvents(); // keep macOS from flagging the window as unresponsive
+                    ui_state.status = "Preparando shaders para Metal (" + std::to_string(st.translated_ok) + " traducidos)...";
+                    ui_state.detail = "Materials.package: script " + std::to_string(done) + " de " + std::to_string(total);
+                    ui_state.progress = 0.20f + 0.35f * (total ? static_cast<float>(done) / total : 1.0f);
+                    DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
+                });
         }
     }
 
     // Step 3: Load & probe Sims2EP9.exe via X86HybridExecutor
-    ui_state.status = "Cargando ejecutable x86 en X86HybridExecutor...";
-    ui_state.progress = 0.85f;
+    ui_state.status = "Cargando ejecutable PE32 (Sims2EP9.exe)...";
+    ui_state.progress = 0.58f;
     DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
 
     std::string exe_path;
@@ -351,10 +401,13 @@ int main(int argc, char** argv) {
         uint32_t live_w = 0, live_h = 0;
         std::atomic<uint64_t> live_frame_seq{0};
         std::atomic<macky::X86HybridExecutor*> active_exec{nullptr};
+        // Worker milestones shown on the loading screen: 0 read PE, 1 map + Win32 setup, 2 engine running.
+        std::atomic<int> boot_phase{0};
 
         std::thread worker([&]() {
             macky::PeImage pe;
             if (pe.LoadFromFile(exe_path)) {
+                boot_phase.store(1, std::memory_order_release);
                 macky::X86HybridExecutor exec;
                 active_exec.store(&exec, std::memory_order_release);
                 exec.SetCacheDirectory(app_support_dir + "/code_cache");
@@ -376,6 +429,7 @@ int main(int argc, char** argv) {
                 // 1.75 GB of guest address space (a Large Address Aware 32-bit process has 2+ GB);
                 // it stays below the import trampolines (0x7F000000) and the TEB.
                 if (exec.LoadPe(pe, 0x70000000u)) {
+                    boot_phase.store(2, std::memory_order_release);
                     const uint64_t step_budget = max_steps_override > 0
                                                      ? max_steps_override
                                                      : (run_full_hybrid ? 500000000ull : (smoke_test ? 500000ull : 50000000ull));
@@ -414,6 +468,7 @@ int main(int argc, char** argv) {
         macky::IDirect3DTexture9* game_tex = nullptr;
         uint32_t game_tex_w = 0, game_tex_h = 0;
         uint64_t uploaded_seq = 0;
+        const auto worker_start = std::chrono::steady_clock::now();
 
         while (!hybrid_done.load()) {
             SDL_Event event{};
@@ -434,10 +489,19 @@ int main(int argc, char** argv) {
                 } else if (ex && (event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP)) {
                     const uint32_t gw = game_tex_w ? game_tex_w : 800u;
                     const uint32_t gh = game_tex_h ? game_tex_h : 600u;
-                    const int mx = (event.type == SDL_MOUSEMOTION) ? event.motion.x : event.button.x;
-                    const int my = (event.type == SDL_MOUSEMOTION) ? event.motion.y : event.button.y;
-                    const uint32_t gx = static_cast<uint32_t>(std::clamp<int>(mx * static_cast<int>(gw) / static_cast<int>(kWidth), 0, static_cast<int>(gw - 1)));
-                    const uint32_t gy = static_cast<uint32_t>(std::clamp<int>(my * static_cast<int>(gh) / static_cast<int>(kHeight), 0, static_cast<int>(gh - 1)));
+                    // SDL reports window points; map them through the same letterboxed viewport we draw.
+                    int win_w = 0, win_h = 0;
+                    SDL_GetWindowSize(window, &win_w, &win_h);
+                    const Viewport vp = FitViewport(static_cast<float>(win_w), static_cast<float>(win_h),
+                                                    static_cast<float>(gw), static_cast<float>(gh));
+                    const float mx = static_cast<float>((event.type == SDL_MOUSEMOTION) ? event.motion.x : event.button.x);
+                    const float my = static_cast<float>((event.type == SDL_MOUSEMOTION) ? event.motion.y : event.button.y);
+                    const bool inside = mx >= vp.x && mx < vp.x + vp.w && my >= vp.y && my < vp.y + vp.h;
+                    if (!inside && event.type != SDL_MOUSEMOTION) {
+                        continue; // clicks on the black bars don't reach the game
+                    }
+                    const uint32_t gx = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((mx - vp.x) * gw / vp.w), 0, static_cast<int>(gw - 1)));
+                    const uint32_t gy = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((my - vp.y) * gh / vp.h), 0, static_cast<int>(gh - 1)));
                     const uint32_t lp = (gy << 16) | (gx & 0xFFFFu);
                     if (event.type == SDL_MOUSEMOTION) {
                         ex->PostHostWindowEvent(0x0200u, 0u, lp);
@@ -479,22 +543,29 @@ int main(int argc, char** argv) {
             }
 
             if (game_tex) {
-                const FullscreenVertex quad[6] = {
-                    {-1.0f,  1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 0.0f, 0.0f},
-                    { 1.0f,  1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 1.0f, 0.0f},
-                    { 1.0f, -1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 1.0f, 1.0f},
-                    {-1.0f,  1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 0.0f, 0.0f},
-                    { 1.0f, -1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 1.0f, 1.0f},
-                    {-1.0f, -1.0f, 0.0f, macky::D3DCOLOR_XRGB(255, 255, 255), 0.0f, 1.0f},
-                };
-                device->Clear(0, nullptr, macky::D3DCLEAR_TARGET, macky::D3DCOLOR_XRGB(0, 0, 0), 1.0f, 0);
-                device->BeginScene();
-                device->SetTexture(0, game_tex);
-                device->SetFVF(macky::D3DFVF_XYZ | macky::D3DFVF_DIFFUSE | macky::D3DFVF_TEX1);
-                device->DrawPrimitiveUP(macky::D3DPRIMITIVETYPE::TRIANGLELIST, 2, quad, sizeof(FullscreenVertex));
-                device->EndScene();
-                device->Present(nullptr, nullptr, nullptr, nullptr);
+                // Back buffer is kWidth x kHeight; keep the game's aspect ratio inside it.
+                const Viewport vp = FitViewport(static_cast<float>(kWidth), static_cast<float>(kHeight),
+                                                static_cast<float>(game_tex_w), static_cast<float>(game_tex_h));
+                PresentTexturedQuad(device, game_tex, vp.w / kWidth, vp.h / kHeight);
             } else {
+                // Live milestone while the worker runs; the engine phase pulses and counts seconds
+                // until the first Present arrives, so a long boot never looks frozen.
+                const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - worker_start).count();
+                const int phase = boot_phase.load(std::memory_order_acquire);
+                ui_state.pulse = 0.5f + 0.5f * std::sin(t * 3.9f);
+                if (phase == 0) {
+                    ui_state.status = "Cargando ejecutable PE32 (Sims2EP9.exe)...";
+                    ui_state.detail = fs::path(exe_path).filename().string();
+                    ui_state.progress = 0.60f;
+                } else if (phase == 1) {
+                    ui_state.status = "Inicializando entorno Win32 y memoria virtual...";
+                    ui_state.detail = "Mapeando secciones e importaciones";
+                    ui_state.progress = 0.68f;
+                } else {
+                    ui_state.status = "Iniciando motor del juego...";
+                    ui_state.detail = std::to_string(static_cast<int>(t)) + " s · esperando el primer cuadro";
+                    ui_state.progress = 0.74f + 0.24f * (1.0f - std::exp(-t / 45.0f));
+                }
                 DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
             }
             SDL_Delay(16);
@@ -511,6 +582,7 @@ int main(int argc, char** argv) {
                       " MB · Audio " + (speaker_cfg == macky::DSSPEAKER_7POINT1 ? "7.1" : (speaker_cfg == macky::DSSPEAKER_5POINT1 ? "5.1" : "Estéreo")) +
                       " · Presiona Esc para salir";
     ui_state.progress = 1.0f;
+    ui_state.pulse = 0.0f;
     DrawUiFrame(device, ui_tex, kWidth, kHeight, ui_state);
 
     std::cout << "[TheSims2.app] RAM=" << ram_mb << "MB | VRAM=" << vram_mb << "MB"
