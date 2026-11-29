@@ -6,8 +6,8 @@
   1. Mapa de cobertura con el intérprete (`MACKY_COVERAGE`): qué instrucciones corren y a dónde van los saltos indirectos. Se acumula entre corridas en `~/Library/Application Support/MackyGames/TheSims2/` (sale del exe, nunca va al repo). **Hecho en uso:** tras logo + intro, 280 mil instrucciones de `.text` (~7 %), 8.556 funciones y 11.533 destinos indirectos.
   2. Descubrimiento estático + mapa de cobertura (`CoverageMap`, `BuildCfg`): **hecho en `x86_lifter`**.
   3. Emisión C++17 para ARM64 (`LiftProgram`, `RuntimePrelude`, x87/SSE2, despacho indirecto + gancho `s.interp`, tests compilados a ARM64 con `-Werror`): **hecho en `x86_lifter`**.
-  4. Modo híbrido (`RegisterLiftedFunctions`, `s.interp` con centinelas anidados, `s.import_call` con shims host, `LiftedUnwind`): **hecho en `x86_hybrid.cpp`**. Falta reservar espacio plano de 4 GB para que accesos nativos a `fs:`/TEB (`0x7FFDE000`) y `VirtualAlloc` funcionen con el `.exe` real.
-  5. Prueba diferencial: **hecho en `test_x86_recomp.cpp`** (módulo `.dylib` compilado con `clang++ -O2 -shared`, ida y vuelta nativo ↔ intérprete, igualdad bit a bit de registros/flags/x87/XMM/memoria). Falta correrlo con funciones reales de `Sims2EP9.exe`.
+  4. Modo híbrido (`RegisterLiftedFunctions`, `s.interp` con centinelas anidados, `s.import_call` con shims host, `LiftedUnwind` + **espacio plano de 4 GB** para `fs:`/TEB y `VirtualAlloc`): **hecho en `x86_hybrid.cpp`**.
+  5. Prueba diferencial: **hecho en `test_x86_recomp.cpp`** (módulo `.dylib` compilado con `clang++ -O2 -shared`, ida y vuelta nativo ↔ intérprete, `fs:[0]` SEH, `VirtualAlloc` alto, igualdad bit a bit de registros/flags/x87/XMM/memoria). Siguiente: correr funciones reales de `Sims2EP9.exe` compiladas en ARM64 nativo.
   6. Pantalla "Preparando juego" al instalar.
   El código de SecuROM se traduce tal como corre (bytes en memoria, no los del archivo)
 - [ ] Velocidad del intérprete (~80 M pasos/s; 150.000 M pasos toman ~30 min): **no invertir de más en optimizar el intérprete ni meter JIT puro** (prohibido en `macky-core/AGENTS.md`); la solución es la recompilación estática/híbrida a ARM64 usando `MACKY_COVERAGE`
@@ -15,17 +15,17 @@
 - [ ] Audio en vivo `dsound` Guest x86 -> CoreAudio (hoy los buffers de `DirectSound` hacen staging; falta conectar reproducción real)
 - [ ] Integración legítima con Steamworks SDK de macOS (`libsteam_api.dylib`) para *Legacy Collection*
 - [ ] Revisar estrategia de arranque para *EA Ultimate Collection* (`.ooa`)
-- [ ] Pantalla de carga que muestre el estado real del arranque (hoy se queda fija en "Cargando ejecutable x86 en X86HybridExecutor..."). Debe verse como la del juego: cuadrícula de mosaicos con barra de progreso arriba, donde cada mosaico pierde el tinte morado y queda transparente a medida que avanza la carga (referencia: https://www.youtube.com/watch?v=5g11zBmYVPI). Las imágenes se leen de la instalación del usuario (`ui.package`), no se distribuyen. El progreso sale de hitos reales del intérprete (exe cargado, DLLs, ventana creada, primer `Present`, video del logo) y el texto dice qué está pasando
 - [ ] Soporte para Body Shop (`TS2BodyShop.exe`) y réplica nativa en Mac de `PackageInstaller` (`.Sims2Pack`)
 
 ## In progress
 
-- [ ] **Espacio plano de 4 GB en `X86HybridExecutor`** para que el código ARM64 nativo pueda leer `fs:`/TEB (`0x7FFDE000`) y regiones `VirtualAlloc` con el `Sims2EP9.exe` real (requisito directo para correr las funciones recompiladas del juego en nativo)
-- [ ] Fase 2b del puente D3D9 → Metal: shaders programables (VS/PS de `Materials.package`) en Metal para que los draws del logo/UI/escena corran en GPU (`gpu>0, cpu=0`) y precompilación de `MTLRenderPipelineState` desde manifiesto
-- [ ] **Probar `TheSims2.app` empaquetado hasta el menú principal** (corregir relación de aspecto 4:3 en ventana 16:9 y verificar UI de `ui.package`)
+- [ ] **Probar `TheSims2.app` empaquetado en vivo hasta el menú principal**: confirmar la nueva pantalla de carga con mosaicos de `ui.package`, `gpu_draws > 0` con shaders programables en Metal GPU y relación de aspecto 4:3 sin estiramiento
+- [ ] **Compilar y correr funciones reales de `Sims2EP9.exe` en ARM64 nativo** usando el mapa de cobertura `MACKY_COVERAGE` (~8.556 funciones) + el nuevo espacio plano de 4 GB
+- [ ] Precompilación de shaders/pipelines Metal desde manifiesto en "Preparando shaders" (cumplir regla de `AGENTS.md`: evitar compilar pipelines en caliente durante la partida)
 
 ## Done
 
+- [x] 2026-11-28: **Espacio plano de 4 GB en `X86HybridExecutor`** (`PROT_NONE | MAP_NORESERVE` + `mprotect` para imagen, TEB/PEB `0x7FFDE000` y `VirtualAlloc` alto; tests nativos de `fs:[0]` SEH y `VirtualAlloc` bit a bit contra intérprete); **Puente D3D9 → Metal GPU Fase 2b (shaders programables VS/PS)** (`vs_1_1..3_0`, `ps_1_1..3_0` → MSL con control de flujo, texturas, `VertexDeclaration` multi-stream y 6 tests GPU en M4 Pro); **Pantalla de carga real estilo Sims 2** (mosaicos de `ui.package` que se limpian del tinte morado + hitos reales + aspecto 4:3 con ratón ajustado). Build unificado, firma estricta y **9/9 `ctest`** en 6.53 s
 - [x] 2026-11-28: **Recompilador híbrido ARM64 Fases 4–5** (`RegisterLiftedFunctions`, `s.interp` con centinelas anidados, `s.import_call` con shims host, `extract_lifted_runtime.cmake`, `lift_probe` real sin falsos 100 %, test `.dylib`+`dlopen` nativo↔intérprete y prueba diferencial bit a bit en `test_x86_recomp.cpp`; 9/9 `ctest` en 3.60 s)
 
 - [x] 2026-11-28: **Ventana Metal en vivo + entrada SDL** (`PresentFrameCallback`, reenvío de teclado/ratón hacia la cola Win32, `--skip-intro`); **Puente D3D9 → Metal GPU Fase 2** (pipeline de función fija en `render_core` + `x86_d3d9_bridge.cpp`, texturas BC1/BC2/BC3 nativas en GPU, ring buffers para `DrawPrimitiveUP`, `Clear` recortado al viewport, respaldo automático a `softraster` y 6 tests GPU comparados pixel a pixel); **Recompilador estático/híbrido ARM64 Fases 2–3** (`CoverageMap`, `BuildCfg`, `LiftProgram`, `RuntimePrelude`, despacho indirecto + `s.interp`, tests ARM64 con `-Werror`). Verificado con build completo, firma estricta (`codesign --verify --deep --strict`) y `ctest` (9/9)
