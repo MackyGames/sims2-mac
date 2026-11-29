@@ -12,18 +12,20 @@
   El código de SecuROM se traduce tal como corre (bytes en memoria, no los del archivo)
 - [ ] Velocidad del intérprete (~80 M pasos/s; 150.000 M pasos toman ~30 min): **no invertir de más en optimizar el intérprete ni meter JIT puro** (prohibido en `macky-core/AGENTS.md`); la solución es la recompilación estática/híbrida a ARM64 usando `MACKY_COVERAGE`
 - [ ] Despacho SEH real en `RaiseException` (recorrer `fs:[0]` y llamar a los manejadores) para excepciones C++ `0xE06D7363` que el juego atrapa a propósito
-- [ ] Audio en vivo `dsound` Guest x86 -> CoreAudio (hoy los buffers de `DirectSound` hacen staging; falta conectar reproducción real)
 - [ ] Integración legítima con Steamworks SDK de macOS (`libsteam_api.dylib`) para *Legacy Collection*
 - [ ] Revisar estrategia de arranque para *EA Ultimate Collection* (`.ooa`)
 - [ ] Soporte para Body Shop (`TS2BodyShop.exe`) y réplica nativa en Mac de `PackageInstaller` (`.Sims2Pack`)
 
 ## In progress
 
-- [ ] **Probar `TheSims2.app` en vivo con `--native-module` hasta el menú principal** (usando el `.dylib` ARM64 de 11.829 funciones + Metal GPU 100 % VS/PS) y ampliar cobertura hasta el barrio/menú
+- [ ] **Probar `TheSims2.app` en vivo con `--native-module` + audio real CoreAudio hasta el menú principal** (usando el nuevo `.dylib` de 13.855 funciones con 0 opcodes faltantes + Metal GPU 100 % VS/PS)
+- [ ] **Pila de host por hilo en `X86HybridExecutor`** para que hilos secundarios (como `tid=1006`, que concentra el 75 % de los pasos aún interpretados) también corran código ARM64 nativo sin riesgo de bloqueo mutuo
 - [ ] Precompilación de shaders/pipelines Metal desde manifiesto en "Preparando shaders" (cumplir regla de `AGENTS.md`: evitar compilar pipelines en caliente durante la partida)
-- [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente para generar `game_native.dylib` en `~/Library/Application Support/MackyGames/TheSims2/`
+- [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente para generar `game_native.dylib` en `~/Library/Application Support/MackyGames/TheSims2/` + config local para doble clic + recorte con elipsis del texto largo en la barra superior
 
 ## Done
+
+- [x] 2026-11-29: **Audio real `dsound` → CoreAudio** (reloj externo unificado con el reloj virtual, cola *lock-free* de 186 ms, curvas dB exactas de volumen/pan, remuestreo 8/16-bit mono/estéreo, `MACKY_NO_AUDIO=1`, tests en `test_audio_winmm.cpp`); **Optimización ARM64 hot-path + 0 opcodes faltantes** (`0F 2A`/`0F 6F`/prelude MMX compartido → **0 opcodes sin soporte** en 528.647 instrucciones; atajo de trampolines y optimización de `RunLoop` → **−19 % en 5.000 M pasos [29.46 s → 23.8 s]** y **−39 % en `interp_fallbacks`**); **Fix `DropImpossibleCalls`** (limpió 90 aristas falsas de cobertura en modo nativo). Build unificado, firma estricta y **9/9 `ctest`** en 6.52 s
 
 - [x] 2026-11-28: **Primer módulo ARM64 nativo real de `Sims2EP9.exe` corriendo en `TheSims2.app` (`macky_recomp` + `LoadLiftedModule` + `--native-module`)**: 11.829 funciones de `.text` (410.397 instrucciones, solo 1 opcode sin soporte `0f 2a`) compiladas en paralelo en 61 s a un `.dylib` de 12.1 MB; **7.1× más rápido a 2.000 M pasos (4.7 s vs 33.5 s)** y **3.3× a 4.000 M pasos (21.7 s vs 71.5 s)** con 4.53 M llamadas nativas sin crashes; además corregidos 2 bugs reales (raíces falsas `icall X X` e hilos bloqueados bajo código nativo) y verificado en vivo **100 % Metal GPU (`gpu=45 cpu=0 fallbacks=0`)** en la UI de carga del juego (20.000 M pasos, 444.583 instrucciones de cobertura)
 
