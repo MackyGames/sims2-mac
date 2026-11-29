@@ -19,11 +19,13 @@
 
 ## In progress
 
-- [ ] **Probar `TheSims2.app` empaquetado en vivo hasta el menú principal**: confirmar la nueva pantalla de carga con mosaicos de `ui.package`, `gpu_draws > 0` con shaders programables en Metal GPU y relación de aspecto 4:3 sin estiramiento
-- [ ] **Compilar y correr funciones reales de `Sims2EP9.exe` en ARM64 nativo** usando el mapa de cobertura `MACKY_COVERAGE` (~8.556 funciones) + el nuevo espacio plano de 4 GB
+- [ ] **Probar `TheSims2.app` en vivo con `--native-module` hasta el menú principal** (usando el `.dylib` ARM64 de 11.829 funciones + Metal GPU 100 % VS/PS) y ampliar cobertura hasta el barrio/menú
 - [ ] Precompilación de shaders/pipelines Metal desde manifiesto en "Preparando shaders" (cumplir regla de `AGENTS.md`: evitar compilar pipelines en caliente durante la partida)
+- [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente para generar `game_native.dylib` en `~/Library/Application Support/MackyGames/TheSims2/`
 
 ## Done
+
+- [x] 2026-11-28: **Primer módulo ARM64 nativo real de `Sims2EP9.exe` corriendo en `TheSims2.app` (`macky_recomp` + `LoadLiftedModule` + `--native-module`)**: 11.829 funciones de `.text` (410.397 instrucciones, solo 1 opcode sin soporte `0f 2a`) compiladas en paralelo en 61 s a un `.dylib` de 12.1 MB; **7.1× más rápido a 2.000 M pasos (4.7 s vs 33.5 s)** y **3.3× a 4.000 M pasos (21.7 s vs 71.5 s)** con 4.53 M llamadas nativas sin crashes; además corregidos 2 bugs reales (raíces falsas `icall X X` e hilos bloqueados bajo código nativo) y verificado en vivo **100 % Metal GPU (`gpu=45 cpu=0 fallbacks=0`)** en la UI de carga del juego (20.000 M pasos, 444.583 instrucciones de cobertura)
 
 - [x] 2026-11-28: **Espacio plano de 4 GB en `X86HybridExecutor`** (`PROT_NONE | MAP_NORESERVE` + `mprotect` para imagen, TEB/PEB `0x7FFDE000` y `VirtualAlloc` alto; tests nativos de `fs:[0]` SEH y `VirtualAlloc` bit a bit contra intérprete); **Puente D3D9 → Metal GPU Fase 2b (shaders programables VS/PS)** (`vs_1_1..3_0`, `ps_1_1..3_0` → MSL con control de flujo, texturas, `VertexDeclaration` multi-stream y 6 tests GPU en M4 Pro); **Pantalla de carga real estilo Sims 2** (mosaicos de `ui.package` que se limpian del tinte morado + hitos reales + aspecto 4:3 con ratón ajustado). Build unificado, firma estricta y **9/9 `ctest`** en 6.53 s
 - [x] 2026-11-28: **Recompilador híbrido ARM64 Fases 4–5** (`RegisterLiftedFunctions`, `s.interp` con centinelas anidados, `s.import_call` con shims host, `extract_lifted_runtime.cmake`, `lift_probe` real sin falsos 100 %, test `.dylib`+`dlopen` nativo↔intérprete y prueba diferencial bit a bit en `test_x86_recomp.cpp`; 9/9 `ctest` en 3.60 s)

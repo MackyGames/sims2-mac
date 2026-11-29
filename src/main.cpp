@@ -245,6 +245,7 @@ int main(int argc, char** argv) {
     bool skip_intro = false;
     uint64_t max_steps_override = 0;
     std::string exe_override;
+    std::string native_module; // macky_recomp output for this exe (AOT ARM64)
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--smoke-test") == 0) {
             smoke_test = true;
@@ -254,6 +255,8 @@ int main(int argc, char** argv) {
             skip_intro = true;
         } else if (std::strcmp(argv[i], "--exe") == 0 && i + 1 < argc) {
             exe_override = argv[++i];
+        } else if (std::strcmp(argv[i], "--native-module") == 0 && i + 1 < argc) {
+            native_module = argv[++i];
         } else if (std::strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
             max_steps_override = std::strtoull(argv[++i], nullptr, 10);
         }
@@ -433,7 +436,27 @@ int main(int argc, char** argv) {
                     const uint64_t step_budget = max_steps_override > 0
                                                      ? max_steps_override
                                                      : (run_full_hybrid ? 500000000ull : (smoke_test ? 500000ull : 50000000ull));
+                    if (!native_module.empty()) {
+                        std::string module_error;
+                        if (exec.LoadLiftedModule(native_module, module_error)) {
+                            std::cout << "[TheSims2] modulo nativo: " << exec.LiftedFunctionCount()
+                                      << " funciones ARM64 (" << native_module << ")\n";
+                        } else {
+                            std::cerr << "[TheSims2] modulo nativo no cargado, todo va al interprete: " << module_error << "\n";
+                        }
+                    }
+                    const auto run_start = std::chrono::steady_clock::now();
                     auto hres = exec.RunFromEntry(step_budget);
+                    {
+                        const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - run_start).count();
+                        std::cout << "[TheSims2] x86: " << hres.steps_executed << " pasos en " << secs << " s";
+                        if (exec.LiftedFunctionCount() > 0) {
+                            const auto& ls = exec.GetLiftedStats();
+                            std::cout << " | native_calls=" << ls.native_calls << " interp_fallbacks=" << ls.interp_handoffs
+                                      << " import_calls=" << ls.import_calls;
+                        }
+                        std::cout << "\n";
+                    }
                     if (hres.halted_cleanly) {
                         hybrid_summary = "x86 OK (" + std::to_string(hres.steps_executed) + " pasos)";
                     } else {
