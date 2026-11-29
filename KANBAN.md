@@ -11,9 +11,14 @@
   6. Pantalla "Preparando juego" al instalar.
   El código de SecuROM se traduce tal como corre (bytes en memoria, no los del archivo)
 - [ ] Velocidad del intérprete (~80 M pasos/s; 150.000 M pasos toman ~30 min): **no invertir de más en optimizar el intérprete ni meter JIT puro** (prohibido en `macky-core/AGENTS.md`); la solución es la recompilación estática/híbrida a ARM64 usando `MACKY_COVERAGE`
-- [ ] Integración legítima con Steamworks SDK de macOS (`libsteam_api.dylib`) para *Legacy Collection*
-- [ ] Revisar estrategia de arranque para *EA Ultimate Collection* (`.ooa`)
-- [ ] Soporte para Body Shop (`TS2BodyShop.exe`) y réplica nativa en Mac de `PackageInstaller` (`.Sims2Pack`)
+- [ ] **Paso 4 — Compatibilidad de instalaciones y fuentes del juego:**
+  - Soportar cualquier combinación legítima: solo juego base, base + expansiones/packs parciales desde **CDs/ISOs**, **Steam Legacy Collection** (leyendo directo desde la librería de Steam sin duplicar), **EA App / Ultimate Collection** (investigar comunicación/descarga legítima) y copia pre-instalada.
+  - Carpeta compartida del sistema estilo `sims1-engine-arm`: `/Library/Application Support/The Sims 2/GameAssets` (o `<unidad>/Library/Application Support/The Sims 2/GameAssets` con `install.json` en `/Library/Application Support/The Sims 2/`) para que cualquier usuario del Mac juegue sin duplicar archivos; partidas por usuario en su carpeta personal.
+- [ ] **Paso 5 — Flujo completo de la app (onboarding + instalar/desinstalar):**
+  - Asistente inicial para elegir la fuente de la copia (CDs, Steam, EA, pre-instalada), preparar/recompilar automáticamente (`macky_recomp`) y **desinstalar limpio** todo lo creado por la app.
+  - Adaptación automática al cambiar de monitor (externo / TV): `Graphics Rules.sgr` ya se regenera en cada arranque con el monitor activo; asegurar que `activeDeviceDisplayMode` en `userProps.xml` también se adapte si cambia el monitor o su relación de aspecto.
+- [ ] **Paso 6 (último) — `PackageInstaller` (`.Sims2Pack`) y `Body Shop`:**
+  - Réplica visual fiel del instalador original de objetos, Sims y casas (`.Sims2Pack`) con motor 100 % nativo nuestro por debajo, más soporte para `TS2BodyShop.exe`.
 
 ## In progress
 
