@@ -46,12 +46,11 @@ CGImageRef DecodeImage(const std::vector<uint8_t>& bytes) {
     return img;
 }
 
-void DrawText(CGContextRef ctx, const std::string& text, CGFloat x, CGFloat baseline_y, CGFloat align,
-              CGFloat font_size, bool bold, CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
-    if (text.empty()) return;
-    NSString* str = [NSString stringWithUTF8String:text.c_str()];
-    if (!str) return;
-
+// One line of text in the overlay's font, ready to measure and draw (caller releases it).
+CTLineRef MakeTextLine(const std::string& text, CGFloat font_size, bool bold,
+                       CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
+    NSString* str = text.empty() ? nil : [NSString stringWithUTF8String:text.c_str()];
+    if (!str) return nullptr;
     CTFontRef font = CTFontCreateWithName(bold ? CFSTR("HelveticaNeue-Bold") : CFSTR("HelveticaNeue"), font_size, nullptr);
     CGColorRef color = CGColorCreateGenericRGB(r, g, b, a);
     NSDictionary* attrs = @{
@@ -60,12 +59,37 @@ void DrawText(CGContextRef ctx, const std::string& text, CGFloat x, CGFloat base
     };
     NSAttributedString* attr_str = [[NSAttributedString alloc] initWithString:str attributes:attrs];
     CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)attr_str);
-    const CGFloat w = CTLineGetTypographicBounds(line, nullptr, nullptr, nullptr);
-    CGContextSetTextPosition(ctx, x - w * align, baseline_y);
-    CTLineDraw(line, ctx);
-    CFRelease(line);
     CGColorRelease(color);
     CFRelease(font);
+    return line;
+}
+
+CGFloat LineWidth(CTLineRef line) {
+    return line ? CTLineGetTypographicBounds(line, nullptr, nullptr, nullptr) : 0.0;
+}
+
+// Draws `line` anchored at x (align 0 = left edge, 1 = right edge). When it is wider than
+// max_width it is shortened with an ellipsis (the Core Text side of NSLineBreakByTruncating*),
+// so it never runs past its slot.
+void DrawLineFitted(CGContextRef ctx, CTLineRef line, CGFloat x, CGFloat baseline_y, CGFloat align,
+                    CGFloat max_width, CTLineTruncationType truncation) {
+    if (!line || max_width <= 0.0) return;
+    CTLineRef fitted = line;
+    if (LineWidth(line) > max_width) {
+        CFArrayRef runs = CTLineGetGlyphRuns(line);
+        CFDictionaryRef attrs = CFArrayGetCount(runs) > 0
+                                    ? CTRunGetAttributes(static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, 0)))
+                                    : nullptr;
+        CFAttributedStringRef token_str = CFAttributedStringCreate(nullptr, (__bridge CFStringRef)@"\u2026", attrs);
+        CTLineRef token = CTLineCreateWithAttributedString(token_str);
+        CFRelease(token_str);
+        fitted = CTLineCreateTruncatedLine(line, max_width, truncation, token);
+        CFRelease(token);
+        if (!fitted) return; // not even the ellipsis fits
+    }
+    CGContextSetTextPosition(ctx, x - LineWidth(fitted) * align, baseline_y);
+    CTLineDraw(fitted, ctx);
+    if (fitted != line) CFRelease(fitted);
 }
 
 void DrawPlumbob(CGContextRef ctx, CGFloat cx, CGFloat cy, CGFloat w, CGFloat h) {
@@ -144,9 +168,24 @@ void DrawTopBar(CGContextRef ctx, CGFloat width, CGFloat height, const BootScree
         CGPathRelease(fill);
     }
 
-    const CGFloat text_y = height - strip_h + 16.0;
-    DrawText(ctx, state.status, margin, text_y, 0.0, 17.0, true, 1.0, 1.0, 1.0, 0.96);
-    DrawText(ctx, state.detail, width - margin, text_y, 1.0, 13.0, false, 0.78, 0.80, 0.95, 0.85);
+    // Status (left) and detail (right) share one row. When both don't fit, the detail keeps
+    // its natural width up to 40 % of the row and the status gets the rest, each ellipsized
+    // inside its own slot so they never overlap.
+    const CGFloat text_y = height - strip_h + 16.0, gap = 24.0;
+    const CGFloat row_w = std::max<CGFloat>(0.0, width - margin * 2.0 - gap);
+    CTLineRef status = MakeTextLine(state.status, 17.0, true, 1.0, 1.0, 1.0, 0.96);
+    CTLineRef detail = MakeTextLine(state.detail, 13.0, false, 0.78, 0.80, 0.95, 0.85);
+    const CGFloat status_w = LineWidth(status), detail_w = LineWidth(detail);
+    CGFloat detail_slot = detail_w, status_slot = status_w;
+    if (status_w + detail_w > row_w) {
+        detail_slot = std::min(detail_w, std::max(row_w - status_w, row_w * 0.40));
+        status_slot = row_w - detail_slot;
+    }
+    DrawLineFitted(ctx, status, margin, text_y, 0.0, status_slot, kCTLineTruncationEnd);
+    // Details are mostly paths: keep both ends ("/Users/…/The Sims 2").
+    DrawLineFitted(ctx, detail, width - margin, text_y, 1.0, detail_slot, kCTLineTruncationMiddle);
+    if (status) CFRelease(status);
+    if (detail) CFRelease(detail);
 }
 
 } // namespace

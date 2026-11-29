@@ -18,12 +18,14 @@
 
 ## In progress
 
-- [ ] **Probar `TheSims2.app` en vivo con `--native-module` + audio real CoreAudio hasta el menú principal** (usando el nuevo `.dylib` de 13.855 funciones con 0 opcodes faltantes + Metal GPU 100 % VS/PS)
-- [ ] **Pila de host por hilo en `X86HybridExecutor`** para que hilos secundarios (como `tid=1006`, que concentra el 75 % de los pasos aún interpretados) también corran código ARM64 nativo sin riesgo de bloqueo mutuo
+- [ ] **Pacing / vsync en `Present` (60 Hz virtuales)** para evitar que la pantalla de carga dibuje 5.700 FPS virtuales (280.000 `Present`) y le quite CPU al hilo de carga `tid=1006`
+- [ ] **Servir `Graphics Rules.sgr` propio desde `Win32Vfs`** (lección #1 del estudio de Aspyr: quitar hacks de NVIDIA y arrancar directo en el aspect ratio del monitor principal del Mac + Retina real con `backingScaleFactor`)
 - [ ] Precompilación de shaders/pipelines Metal desde manifiesto en "Preparando shaders" (cumplir regla de `AGENTS.md`: evitar compilar pipelines en caliente durante la partida)
-- [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente para generar `game_native.dylib` en `~/Library/Application Support/MackyGames/TheSims2/` + config local para doble clic + recorte con elipsis del texto largo en la barra superior
+- [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente para generar `game_native.dylib` en `~/Library/Application Support/MackyGames/TheSims2/`
 
 ## Done
+
+- [x] 2026-11-29: **Fibras ARM64 por hilo (`macky_fiber_switch`) + fix del spinlock `0x024a003c`** (destrabó el *fade-out* hacia el menú de barrios "Choose a Neighborhood to Play"; 5.000 M pasos bajaron a **20.3 s [−23 %]** y **`native_calls` subió ×2.4 a 13.76 M**; 60.000 M pasos sin congelarse); **Resolución y aspecto del monitor principal del Mac** (`1552×1008` en Retina 3024×1964 propagado a D3D9/Win32), recorte limpio con elipsis en barra superior de `ui_overlay.mm` y soporte `launch.cfg`. Build unificado, firma estricta y **9/9 `ctest`** en 9.12 s
 
 - [x] 2026-11-29: **Audio real `dsound` → CoreAudio** (reloj externo unificado con el reloj virtual, cola *lock-free* de 186 ms, curvas dB exactas de volumen/pan, remuestreo 8/16-bit mono/estéreo, `MACKY_NO_AUDIO=1`, tests en `test_audio_winmm.cpp`); **Optimización ARM64 hot-path + 0 opcodes faltantes** (`0F 2A`/`0F 6F`/prelude MMX compartido → **0 opcodes sin soporte** en 528.647 instrucciones; atajo de trampolines y optimización de `RunLoop` → **−19 % en 5.000 M pasos [29.46 s → 23.8 s]** y **−39 % en `interp_fallbacks`**); **Fix `DropImpossibleCalls`** (limpió 90 aristas falsas de cobertura en modo nativo). Build unificado, firma estricta y **9/9 `ctest`** en 6.52 s
 

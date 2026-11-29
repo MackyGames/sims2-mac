@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <mutex>
 #include <string>
@@ -54,6 +55,67 @@ std::string DetectUserGameRoot() {
         }
     }
     return {};
+}
+
+// Optional per-user launch settings, so a double-clicked TheSims2.app finds the user's own
+// executable and ARM64 module without any path in the repo:
+//   ~/Library/Application Support/MackyGames/TheSims2/launch.cfg
+//   exe=/path/to/Sims2EP9.exe
+//   native_module=/path/to/Sims2EP9.dylib
+// Empty lines and lines starting with '#' are ignored; a leading "~/" expands to $HOME.
+struct LaunchConfig {
+    std::string exe;
+    std::string native_module;
+};
+
+std::string Trim(const std::string& s) {
+    const size_t b = s.find_first_not_of(" \t\r");
+    if (b == std::string::npos) return {};
+    return s.substr(b, s.find_last_not_of(" \t\r") - b + 1);
+}
+
+LaunchConfig ReadLaunchConfig(const std::string& path, const std::string& home) {
+    LaunchConfig cfg;
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) {
+        line = Trim(line);
+        if (line.empty() || line[0] == '#') continue;
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = Trim(line.substr(0, eq));
+        std::string value = Trim(line.substr(eq + 1));
+        if (value.rfind("~/", 0) == 0) value = home + value.substr(1);
+        if (key == "exe") cfg.exe = value;
+        else if (key == "native_module") cfg.native_module = value;
+    }
+    return cfg;
+}
+
+// Window size, which is also the virtual desktop the game sees (GetSystemMetrics, GetMonitorInfo,
+// IDirect3D9::GetAdapterDisplayMode / EnumAdapterModes): the Mac primary display's aspect ratio,
+// as large as fits in its usable area (below the menu bar, beside the Dock, room for the title
+// bar) and at most 1920 px wide so the 32-bit engine gets a mode it already knows how to budget.
+struct WindowSize {
+    uint32_t w, h;
+};
+
+WindowSize PickWindowSizeForPrimaryDisplay() {
+    constexpr int kTitleBar = 32;  // macOS window title bar, in points
+    constexpr double kMaxWidth = 1920.0;
+    SDL_DisplayMode dm{};
+    if (SDL_GetDesktopDisplayMode(0, &dm) != 0 || dm.w <= 0 || dm.h <= 0) {
+        return {macky::kDefaultDesktopWidth, macky::kDefaultDesktopHeight};
+    }
+    SDL_Rect usable{0, 0, dm.w, dm.h};
+    if (SDL_GetDisplayUsableBounds(0, &usable) != 0 || usable.w <= 0 || usable.h <= kTitleBar) {
+        usable = {0, 0, dm.w, dm.h + kTitleBar};
+    }
+    const double aspect = static_cast<double>(dm.w) / dm.h;
+    const double w = std::min({static_cast<double>(usable.w), kMaxWidth, (usable.h - kTitleBar) * aspect});
+    const long wi = std::max(1L, std::lround(w));
+    const long hi = std::max(1L, std::lround(w / aspect));
+    return {static_cast<uint32_t>(wi), static_cast<uint32_t>(hi)};
 }
 
 // Largest rectangle with the game's aspect ratio, centered in the window (pillarbox/letterbox).
@@ -266,6 +328,12 @@ int main(int argc, char** argv) {
     const std::string docs_dir = home + "/Documents/Games/The Sims 2";
     const std::string app_support_dir = home + "/Library/Application Support/MackyGames/The Sims 2";
 
+    if (exe_override.empty() || native_module.empty()) {
+        const LaunchConfig cfg = ReadLaunchConfig(home + "/Library/Application Support/MackyGames/TheSims2/launch.cfg", home);
+        if (exe_override.empty()) exe_override = cfg.exe;
+        if (native_module.empty()) native_module = cfg.native_module;
+    }
+
     std::error_code ec;
     fs::create_directories(app_support_dir, ec);
 
@@ -274,8 +342,11 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    constexpr uint32_t kWidth = 1280;
-    constexpr uint32_t kHeight = 720;
+    const WindowSize win_size = PickWindowSizeForPrimaryDisplay();
+    const uint32_t kWidth = win_size.w;
+    const uint32_t kHeight = win_size.h;
+    macky::SetHostPrimaryDisplaySize(kWidth, kHeight);
+    std::cout << "[TheSims2] ventana y escritorio virtual: " << kWidth << "x" << kHeight << "\n";
     SDL_Window* window = SDL_CreateWindow(
         "The Sims 2 — MackyGames (Apple Silicon Metal)",
         SDL_WINDOWPOS_CENTERED,
