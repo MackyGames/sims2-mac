@@ -40,6 +40,7 @@ set_target_properties(TheSims2 PROPERTIES
 target_link_libraries(TheSims2
     PRIVATE
         sims2_data
+        "-framework AppKit"
         "-framework CoreGraphics"
         "-framework CoreText"
         "-framework Foundation"
@@ -54,6 +55,7 @@ add_custom_command(TARGET TheSims2 POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/resources/AppIcon.icns"
         "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Resources/AppIcon.icns"
+    COMMAND ${CMAKE_COMMAND} -E touch "$<TARGET_BUNDLE_DIR:TheSims2>"
     COMMENT "Copying Metal library and AppIcon.icns into TheSims2.app/Contents/Resources"
 )
 

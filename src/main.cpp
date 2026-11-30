@@ -582,6 +582,7 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return 1;
     }
+    sims2::ApplyBundleDockIcon();
 
     // Retina: the back buffer and the loading-screen texture use the drawable's real pixels
     // (2x on Retina), while the game's virtual desktop and the mouse mapping stay in points.

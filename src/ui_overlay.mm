@@ -1,3 +1,4 @@
+#import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreText/CoreText.h>
 #import <Foundation/Foundation.h>
@@ -253,6 +254,17 @@ void RenderBootScreenBgra(
 
         CGContextRelease(ctx);
         CGColorSpaceRelease(cs);
+    }
+}
+
+void ApplyBundleDockIcon() {
+    @autoreleasepool {
+        NSString* path = [[NSBundle mainBundle] pathForResource:@"AppIcon" ofType:@"icns"];
+        if (!path) return;
+        NSImage* icon = [[NSImage alloc] initWithContentsOfFile:path];
+        if (icon && NSApp) {
+            [NSApp setApplicationIconImage:icon];
+        }
     }
 }
 

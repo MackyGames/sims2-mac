@@ -28,4 +28,8 @@ void RenderBootScreenBgra(
     uint32_t pitch_bytes,
     float scale = 1.0f);
 
+// Loads AppIcon.icns from the app bundle onto NSApp.applicationIconImage so the Dock
+// always shows the plumbob icon even when LaunchServices caches stale dev bundles.
+void ApplyBundleDockIcon();
+
 } // namespace sims2
