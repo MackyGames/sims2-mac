@@ -1,8 +1,8 @@
 # sims2-mac
 
-Primero lee las reglas del org en `../macky-core/AGENTS.md` y el índice de síntomas en `../macky-core/docs/sintomas.md`.
+Primero lee las reglas del org en `../AGENTS.md` y el índice de síntomas en `../macky-core/docs/sintomas.md`.
 
-@../macky-core/AGENTS.md
+@../AGENTS.md
 
 ## Estado
 

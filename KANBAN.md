@@ -10,7 +10,7 @@
   5. Prueba diferencial: **hecho en `test_x86_recomp.cpp`** (módulo `.dylib` compilado con `clang++ -O2 -shared`, ida y vuelta nativo ↔ intérprete, `fs:[0]` SEH, `VirtualAlloc` alto, igualdad bit a bit de registros/flags/x87/XMM/memoria). Siguiente: correr funciones reales de `Sims2EP9.exe` compiladas en ARM64 nativo.
   6. Pantalla "Preparando juego" al instalar.
   El código de SecuROM se traduce tal como corre (bytes en memoria, no los del archivo)
-- [ ] Velocidad del intérprete (~80 M pasos/s; 150.000 M pasos toman ~30 min): **no invertir de más en optimizar el intérprete ni meter JIT puro** (prohibido en `macky-core/AGENTS.md`); la solución es la recompilación estática/híbrida a ARM64 usando `MACKY_COVERAGE`
+- [ ] Velocidad del intérprete (~80 M pasos/s; 150.000 M pasos toman ~30 min): **no invertir de más en optimizar el intérprete ni meter JIT puro** (prohibido en el `AGENTS.md` de la raíz); la solución es la recompilación estática/híbrida a ARM64 usando `MACKY_COVERAGE`
 - [ ] **Paso 4 — Compatibilidad de instalaciones y fuentes del juego:**
   - Soportar cualquier combinación legítima: solo juego base, base + expansiones/packs parciales desde **CDs/ISOs**, **Steam Legacy Collection** (leyendo directo desde la librería de Steam sin duplicar), **EA App / Ultimate Collection** (investigar comunicación/descarga legítima) y copia pre-instalada.
   - Carpeta compartida del sistema estilo `sims1-engine-arm`: `/Library/Application Support/The Sims 2/GameAssets` (o `<unidad>/Library/Application Support/The Sims 2/GameAssets` con `install.json` en `/Library/Application Support/The Sims 2/`) para que cualquier usuario del Mac juegue sin duplicar archivos; partidas por usuario en su carpeta personal.
