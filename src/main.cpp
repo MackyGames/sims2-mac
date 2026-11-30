@@ -1,6 +1,7 @@
 #include <SDL2/SDL.h>
 
 #include "macky/d3d9.hpp"
+#include "macky/dev_console.hpp"
 #include "macky/dsound.hpp"
 #include "macky/host_cursor.hpp"
 #include "macky/pe_loader.hpp"
@@ -71,10 +72,12 @@ std::string DetectUserGameRoot() {
 //   ~/Library/Application Support/MackyGames/TheSims2/launch.cfg
 //   exe=/path/to/Sims2EP9.exe
 //   native_module=/path/to/Sims2EP9.dylib
+//   dev_console=1   (development: View > Consola de desarrollo; same as MACKY_DEV_CONSOLE=1)
 // Empty lines and lines starting with '#' are ignored; a leading "~/" expands to $HOME.
 struct LaunchConfig {
     std::string exe;
     std::string native_module;
+    bool dev_console = false; // dev_console=1: View > Consola de desarrollo (also MACKY_DEV_CONSOLE=1)
 };
 
 std::string Trim(const std::string& s) {
@@ -97,6 +100,7 @@ LaunchConfig ReadLaunchConfig(const std::string& path, const std::string& home) 
         if (value.rfind("~/", 0) == 0) value = home + value.substr(1);
         if (key == "exe") cfg.exe = value;
         else if (key == "native_module") cfg.native_module = value;
+        else if (key == "dev_console") cfg.dev_console = macky::devconsole::ParseFlag(value);
     }
     return cfg;
 }
@@ -515,11 +519,13 @@ int main(int argc, char** argv) {
     }
 
     const std::string home = GetHomeDir();
+    bool dev_console_cfg = false;
 
     if (exe_override.empty() || native_module.empty()) {
         const LaunchConfig cfg = ReadLaunchConfig(home + "/Library/Application Support/MackyGames/TheSims2/launch.cfg", home);
         if (exe_override.empty()) exe_override = cfg.exe;
         if (native_module.empty()) native_module = cfg.native_module;
+        dev_console_cfg = cfg.dev_console;
     }
 
     RaiseOpenFileLimit();
@@ -687,6 +693,27 @@ int main(int argc, char** argv) {
         uint32_t live_w = 0, live_h = 0;
         std::atomic<uint64_t> live_frame_seq{0};
         std::atomic<macky::X86HybridExecutor*> active_exec{nullptr};
+
+        // Dev console (View > Consola de desarrollo): only exists with dev_console=1 in launch.cfg or
+        // MACKY_DEV_CONSOLE=1; otherwise Install() does nothing.
+        {
+            macky::devconsole::Options dc;
+            dc.app_name = "The Sims 2";
+            dc.enabled_by_config = dev_console_cfg;
+            dc.probe = [&active_exec]() {
+                macky::devconsole::ProbeSample p;
+                if (auto* e = active_exec.load(std::memory_order_acquire)) {
+                    const auto lp = e->ProbeLive();
+                    p.active = true;
+                    p.steps = lp.steps;
+                    p.last_eip = lp.last_eip;
+                    p.has_eip = lp.last_eip != 0;
+                    p.native_calls = lp.native_calls;
+                }
+                return p;
+            };
+            macky::devconsole::Install(dc);
+        }
         // Worker milestones shown on the loading screen: 0 read PE, 1 map + Win32 setup, 2 engine running.
         std::atomic<int> boot_phase{0};
 
