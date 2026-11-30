@@ -2,6 +2,7 @@
 
 #include "macky/d3d9.hpp"
 #include "macky/dsound.hpp"
+#include "macky/host_cursor.hpp"
 #include "macky/pe_loader.hpp"
 #include "macky/win32_system.hpp"
 #include "macky/win32_vfs.hpp"
@@ -9,7 +10,9 @@
 #include "sims2/shader_prep.hpp"
 #include "sims2/ui_overlay.hpp"
 
+#include <fcntl.h>
 #include <sys/resource.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -17,6 +20,8 @@
 #include <climits>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -121,6 +126,116 @@ WindowSize PickWindowSizeForPrimaryDisplay() {
     const long hi = std::max(1L, std::lround(w / aspect));
     return {static_cast<uint32_t>(wi), static_cast<uint32_t>(hi)};
 }
+
+// The engine reopens at the resolution saved in userProps.xml (activeDeviceDisplayMode
+// "WxHxBPPxHz"). When the Mac's primary display changes (MacBook 16:10 -> external 16:9 monitor or
+// TV), the saved mode no longer matches the virtual desktop we expose, so it is rewritten to the
+// new window size before the engine starts. Mac adaptation: the window *is* the desktop here.
+// Only that value changes (CRLF and every other byte stay); the write is atomic with a .bak.
+bool WriteFileAtomic(const std::string& path, const std::string& data) {
+    const std::string tmp = path + ".tmp";
+    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return false;
+    size_t off = 0;
+    while (off < data.size()) {
+        const ssize_t n = ::write(fd, data.data() + off, data.size() - off);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            ::close(fd);
+            ::unlink(tmp.c_str());
+            return false;
+        }
+        off += static_cast<size_t>(n);
+    }
+    if (::fsync(fd) != 0 || ::close(fd) != 0) {
+        ::unlink(tmp.c_str());
+        return false;
+    }
+    std::error_code ec;
+    fs::copy_file(path, path + ".bak", fs::copy_options::overwrite_existing, ec);
+    if (ec || std::rename(tmp.c_str(), path.c_str()) != 0) {
+        ::unlink(tmp.c_str());
+        return false;
+    }
+    return true;
+}
+
+void SyncUserPropsDisplayMode(const std::string& path, uint32_t width, uint32_t height) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return; // first launch: the engine creates it with the mode it picks
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    const size_t key = text.find("key=\"activeDeviceDisplayMode\"");
+    if (key == std::string::npos) return;
+    const size_t open_tag = text.rfind('<', key);
+    const size_t value_begin = text.find('>', key);
+    if (open_tag == std::string::npos || text.compare(open_tag, 10, "<AnyString") != 0 || value_begin == std::string::npos) return;
+    const size_t value_end = text.find("</AnyString>", value_begin);
+    if (value_end == std::string::npos) return;
+    const std::string value = text.substr(value_begin + 1, value_end - value_begin - 1);
+    unsigned saved_w = 0, saved_h = 0;
+    int consumed = 0;
+    if (std::sscanf(value.c_str(), "%ux%u%n", &saved_w, &saved_h, &consumed) != 2 || saved_w == 0 || saved_h == 0) {
+        std::cerr << "[TheSims2] userProps.xml: activeDeviceDisplayMode ilegible (\"" << value << "\"), no se toca\n";
+        return;
+    }
+    if (saved_w == width && saved_h == height) return;
+    std::string suffix = value.substr(static_cast<size_t>(consumed)); // "x32x60": depth and refresh stay
+    if (suffix.empty()) suffix = "x32x60";
+    const std::string updated = text.substr(0, value_begin + 1) + std::to_string(width) + "x" + std::to_string(height) +
+                                suffix + text.substr(value_end);
+    if (!WriteFileAtomic(path, updated)) {
+        std::cerr << "[TheSims2] userProps.xml: no se pudo actualizar activeDeviceDisplayMode: " << std::strerror(errno) << "\n";
+        return;
+    }
+    std::cout << "[TheSims2] monitor cambiado: activeDeviceDisplayMode " << saved_w << "x" << saved_h << " -> "
+              << width << "x" << height << "\n";
+}
+
+// Guest cursor (USER32 SetCursor/ShowCursor, published by macky-core) -> native macOS cursor.
+// Main thread only: SDL/AppKit cursors must not be touched from the emulation thread.
+class HostCursorPresenter {
+public:
+    ~HostCursorPresenter() { Reset(); }
+
+    void Update() {
+        const uint64_t seq = macky::HostCursorSeq();
+        if (seq == seen_seq_) return;
+        seen_seq_ = seq;
+        const macky::HostCursorState st = macky::GetHostCursor();
+        SDL_Cursor* next = nullptr;
+        const auto& img = st.image;
+        if (st.custom && img.width > 0 && img.height > 0 &&
+            img.rgba.size() == static_cast<size_t>(img.width) * img.height * 4u) {
+            SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormatFrom(
+                const_cast<uint8_t*>(img.rgba.data()), static_cast<int>(img.width), static_cast<int>(img.height), 32,
+                static_cast<int>(img.width * 4u), SDL_PIXELFORMAT_RGBA32);
+            if (surf) {
+                next = SDL_CreateColorCursor(surf, static_cast<int>(img.hot_x), static_cast<int>(img.hot_y));
+                SDL_FreeSurface(surf);
+            }
+            if (!next) std::cerr << "[TheSims2] SDL_CreateColorCursor fallo: " << SDL_GetError() << "\n";
+        }
+        SDL_SetCursor(next ? next : SDL_GetDefaultCursor());
+        if (custom_) SDL_FreeCursor(custom_);
+        custom_ = next;
+        SDL_ShowCursor(st.visible ? SDL_ENABLE : SDL_DISABLE);
+    }
+
+    // Back to the macOS arrow (the game ended, or the app is closing).
+    void Reset() {
+        if (custom_) {
+            SDL_SetCursor(SDL_GetDefaultCursor());
+            SDL_FreeCursor(custom_);
+            custom_ = nullptr;
+        }
+        SDL_ShowCursor(SDL_ENABLE);
+    }
+
+private:
+    SDL_Cursor* custom_ = nullptr;
+    uint64_t seen_seq_ = 0;
+};
 
 // Largest rectangle with the game's aspect ratio, centered in the window (pillarbox/letterbox).
 struct Viewport {
@@ -395,6 +510,7 @@ int main(int argc, char** argv) {
     const uint32_t kHeight = win_size.h;
     macky::SetHostPrimaryDisplaySize(kWidth, kHeight);
     std::cout << "[TheSims2] ventana y escritorio virtual: " << kWidth << "x" << kHeight << "\n";
+    SyncUserPropsDisplayMode(docs_dir + "/EA Games/The Sims 2/Config/userProps.xml", kWidth, kHeight);
     SDL_Window* window = SDL_CreateWindow(
         "The Sims 2 — MackyGames (Apple Silicon Metal)",
         SDL_WINDOWPOS_CENTERED,
@@ -568,9 +684,11 @@ int main(int argc, char** argv) {
                 // it stays below the import trampolines (0x7F000000) and the TEB.
                 if (exec.LoadPe(pe, 0x70000000u)) {
                     boot_phase.store(2, std::memory_order_release);
-                    const uint64_t step_budget = max_steps_override > 0
-                                                     ? max_steps_override
-                                                     : (run_full_hybrid ? 500000000ull : (smoke_test ? 500000ull : 50000000ull));
+                    // Interactive play has no step limit: the app only closes when the game exits
+                    // or the user quits. --smoke-test keeps a short run; --max-steps N wins over both.
+                    const uint64_t step_budget = max_steps_override > 0 ? max_steps_override
+                                                 : smoke_test           ? 500000ull
+                                                                        : UINT64_MAX;
                     if (!native_module.empty()) {
                         std::string module_error;
                         if (exec.LoadLiftedModule(native_module, module_error)) {
@@ -629,8 +747,10 @@ int main(int argc, char** argv) {
         bool left_is_right = false; // current left-button press is a Ctrl+click standing in for the right button
         float wheel_accum = 0.0f;   // fractional WHEEL_DELTA units not yet sent
         const auto worker_start = std::chrono::steady_clock::now();
+        HostCursorPresenter cursor;
 
         while (!hybrid_done.load()) {
+            cursor.Update();
             SDL_Event event{};
             while (SDL_PollEvent(&event)) {
                 auto* ex = active_exec.load(std::memory_order_acquire);
@@ -778,6 +898,7 @@ int main(int argc, char** argv) {
             SDL_Delay(16);
         }
         worker.join();
+        cursor.Reset();
         if (game_tex) game_tex->Release();
     }
 

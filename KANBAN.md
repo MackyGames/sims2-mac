@@ -22,12 +22,14 @@
 
 ## In progress
 
-- [ ] **Probar `TheSims2.app` en vivo tras limpieza de `EA Games` + `shader_cache`:** confirmar barrios por defecto (`N001..N003`), terrenos `.sc4`, resolución nativa **`1552×1008`** sin barras, *Learn to Play* sin crash y audio CoreAudio limpio
-- [ ] **`DeleteFileA/W`, `MoveFileA/W` y `SetEndOfFile` reales** en `x86_shims_kernel.cpp` + `Win32Vfs` (hoy son stubs; necesarios para guardar partidas y limpiar `TempDBSegmentPackedFile_*.tmp`)
-- [ ] Optimizar velocidad del código ARM64 generado (registros `eax..edi` en variables locales + ampliar cobertura del barrio 3D) para que el intro de EA y el 3D corran fluidos a 60 fps
+- [ ] **Conectar `IDirect3DDevice9::SetCursorProperties` / `ShowCursor` en `x86_d3d9_bridge.cpp`** a `PublishHostCursor` para que los 126 `.cur` reales del juego aparezcan en macOS (y no ocultar la flecha del sistema hasta que esté conectado)
+- [ ] **Reducir los 11.7 M de `interp_fallbacks`** (el perfilado con `sample` mostró que el código ARM64 nativo es solo ~5 % del CPU y el 95 % restante son entregas al intérprete, principalmente funciones en `.securom` y bloques aún no cubiertos) — es el salto de velocidad real para el video de EA y el barrio 3D
+- [ ] **Entrar a Pleasantview (3D) + probar crear/guardar/cargar partida** y verificar que ya no queden `.tmp` sueltos
 - [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente para generar `game_native.dylib` en `~/Library/Application Support/MackyGames/TheSims2/`
 
 ## Done
+
+- [x] 2026-11-29: **Guardado real de archivos (`DeleteFileA/W`, `MoveFileA/W`, `MoveFileExA/W`, `RemoveDirectoryA/W`, `SetEndOfFile` reales + `RunFromEntry(0)` sin tope de pasos)**; **Registros GPR (`eax..edi` + `mem`) en locales ARM64 en `x86_lifter.cpp`** (`.dylib` −8.4 % [14.6 MB], 14.569 funciones, −2.2 % en 5B pasos, `sample` confirmó que el cuello real ahora son los 11.7 M `interp_fallbacks`); **Adaptación automática de `userProps.xml` al cambiar de monitor/TV**, modo interactivo sin tope en `main.cpp` y decodificación de los 126 `.cur` reales (`host_cursor.hpp` + `SDL_CreateColorCursor`). Confirmado en vivo **arranque limpio en `1552×1008`** con los **6 barrios oficiales (`N001..N003`, `E001`, `F001`, `G001`) + `SC4Terrains`** y **1.36 B llamadas ARM64 nativas** sin crashes
 
 - [x] 2026-11-29: **Menú principal 100 % interactivo alcanzado en vivo** ("Choose a Neighborhood to Play" + *Create Custom Neighborhood*, 206.9 M llamadas ARM64, 100 % Metal GPU); **SEH real en `RaiseException` + `RtlUnwind` + `LiftedAbandon` + `StackBase`/`StackLimit` reales en TEB**; **`CreateDirectoryA/W`, `CopyFileA/W` atómicos y `FindFirstFile*` reales** (desbloquea copia de `N001..N003` y listado de `SC4Terrains`); **Audio CoreAudio limpio** (rampas de 10 ms, colchón 400 ms / arranque 250 ms, tope 50 ms por salto) y recuperación limpia de `MTLBinaryArchive`. Build unificado, firma estricta y **9/9 `ctest`** en 8.18 s
 
