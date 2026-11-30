@@ -6,13 +6,43 @@ Primero lee las reglas del org en `../macky-core/AGENTS.md` y el índice de sín
 
 ## Estado
 
-Fase 0 completada: análisis inicial del ejecutable en [docs/analisis.md](docs/analisis.md). El plan está en [PLAN.md](PLAN.md). El `Sims2EP9.exe` corre en el intérprete de `macky-core` hasta su ciclo principal y llama `Present` cientos de miles de veces; todavía no se ve nada en pantalla (ver [KANBAN.md](KANBAN.md)).
+**Pleasantview 3D corriendo en vivo sobre Apple Silicon Metal 4 nativo** (sin Rosetta ni Wine, `draws=1400..4398 gpu=draws cpu=0 fallbacks=0`, pasto verde, calles limpias, agua con reflejos, casas, árboles, audio CoreAudio, toda la UI del barrio y panel de Familias). Compilado contra `macky-core` `bbc4f41` (D3D9 P0 + P1 + Lotes 11-A, 11-B, 12 y 13 + ~100 % cobertura de opcodes x86/x87/SSE/SSE2/SSE3 de `Sims2EP9.exe`), **23/23 `ctest` en verde**, y `sims2_native.dylib` local con **18,782 funciones ARM64** (cobertura de 772,978 instrucciones). Ver pendientes inmediatos en [KANBAN.md](KANBAN.md).
 
 **Orden acordado:** se trabaja con `~/Downloads/rld-s2mg/Sims2EP9.exe` (emparejado con los datos de EA) hasta que el juego abra y pase todas las pruebas. Ningún mecanismo de DRM se toca antes; después van, en este orden, Steam, EA y SecuROM/chequeo de disco. Si algo falla dentro del código de SecuROM de ese exe, es un bug del intérprete.
 
 ## Cómo correrlo
 
-Pendiente.
+```bash
+# Compilar, firmar, registrar en LaunchServices y correr tests
+cd /Users/eloboguerrero/GitHub/MackyGames/sims2-mac
+cmake --build build && codesign --force --deep --sign - build/TheSims2.app && codesign --verify --deep --strict build/TheSims2.app
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f build/TheSims2.app
+ctest --test-dir build --output-on-failure
+
+# Correr en vivo con log capturado
+build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live.log 2>&1 &
+
+# Regenerar sims2_native.dylib tras capturar nueva cobertura (corriendo con MACKY_COVERAGE=...)
+build/macky_core/macky_recomp ~/Downloads/rld-s2mg/Sims2EP9.exe \
+  --coverage "$HOME/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg" \
+  --lift-section .securom \
+  --out "$HOME/Library/Application Support/MackyGames/TheSims2/sims2_native.dylib.new" \
+  --work-dir /tmp/macky_recomp && \
+  mv "$HOME/Library/Application Support/MackyGames/TheSims2/sims2_native.dylib.new" \
+     "$HOME/Library/Application Support/MackyGames/TheSims2/sims2_native.dylib"
+```
+
+- La configuración local vive en `~/Library/Application Support/MackyGames/TheSims2/launch.cfg` (fuera de git).
+- Las partidas y archivos de usuario van directo en `~/Documents/Games/The Sims 2/` vía `macky::ConfigureGameSaveRoot("The Sims 2", "EA Games/The Sims 2")` (con `Keep Downloaded` en iCloud).
+- Si cambias el traductor de shaders (`d3d9_shader_translator.cpp`), borra `~/Library/Application Support/MackyGames/The Sims 2/shader_cache` antes de probar para no cargar MSL viejo.
+- Para aislar regresiones de Metal 4 vs Metal 3, lanza con `MACKY_GPU_LEGACY=1`.
+
+## Cómo operamos en este repo
+
+- **Diagnóstico antes de editar:** ante cualquier crash o glitch visual, primero lee `/tmp/sims2_live.log` y desensambla la dirección exacta (`objdump -d --x86-asm-syntax=intel --start-address=0x… --stop-address=0x… ~/Downloads/rld-s2mg/Sims2EP9.exe`). Nunca adivines ni parches síntomas.
+- **Arreglos por lotes, no de a uno:** si falta un opcode o método COM, barre toda la familia relacionada (p. ej. todo el bloque x87/SSE2 o todas las interfaces D3D9) con tests unitarios para no frenarte una y otra vez.
+- **Verificación completa siempre:** después de cada cambio en `macky-core` o `sims2-mac`, compila `TheSims2.app`, firma con `codesign --verify --deep --strict`, corre `ctest --test-dir build --output-on-failure` y commitea solo tus archivos (si otra sesión está trabajando en `macky-core`, nunca toques ni hagas `git add -A` sobre archivos ajenos).
+- **Comunicación:** español colombiano directo, sin rodeos ni listas largas; elige el mejor camino técnico y explica en una frase cualquier concepto nuevo. Confirma en una frase antes de borrar archivos del usuario (incluyendo `Thumbnails/` o guardados).
 
 ## Hallazgos
 
