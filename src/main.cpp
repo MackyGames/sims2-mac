@@ -564,6 +564,7 @@ int main(int argc, char** argv) {
     uint64_t max_steps_override = 0;
     std::string exe_override;
     std::string native_module; // macky_recomp output for this exe (AOT ARM64)
+    bool no_native_module = false; // --no-native-module / --native-module none: interpreter only
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--smoke-test") == 0) {
             smoke_test = true;
@@ -575,6 +576,9 @@ int main(int argc, char** argv) {
             exe_override = argv[++i];
         } else if (std::strcmp(argv[i], "--native-module") == 0 && i + 1 < argc) {
             native_module = argv[++i];
+            if (native_module == "none") no_native_module = true; // control run: ignore native_module= of launch.cfg
+        } else if (std::strcmp(argv[i], "--no-native-module") == 0) {
+            no_native_module = true;
         } else if (std::strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
             max_steps_override = std::strtoull(argv[++i], nullptr, 10);
         }
@@ -583,10 +587,11 @@ int main(int argc, char** argv) {
     const std::string home = GetHomeDir();
     bool dev_console_cfg = false;
 
+    if (no_native_module) native_module.clear();
     if (exe_override.empty() || native_module.empty()) {
         const LaunchConfig cfg = ReadLaunchConfig(home + "/Library/Application Support/MackyGames/TheSims2/launch.cfg", home);
         if (exe_override.empty()) exe_override = cfg.exe;
-        if (native_module.empty()) native_module = cfg.native_module;
+        if (native_module.empty() && !no_native_module) native_module = cfg.native_module;
         dev_console_cfg = cfg.dev_console;
     }
 
