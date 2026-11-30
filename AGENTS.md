@@ -32,6 +32,12 @@ build/macky_core/macky_recomp ~/Downloads/rld-s2mg/Sims2EP9.exe \
      "$HOME/Library/Application Support/MackyGames/TheSims2/sims2_native.dylib"
 ```
 
+- **Consola de desarrollo** (módulo `macky/dev_console.hpp` de `macky-core`): menú View > "Consola de desarrollo" (⌥⌘D), un panel flotante con estado (corriendo / detenido / posiblemente colgado tras 5 s sin avance), pasos/s, FPS y draws por frame, RAM (RSS), último EIP interpretado, si hay código ARM64 nativo activo y la cola del log (200 líneas, botón copiar). Solo existe con el flag; sin él no hay menú, ni hilos, ni pipes. Se activa con `MACKY_DEV_CONSOLE=1` en el entorno o con `dev_console=1` en `launch.cfg`:
+
+```bash
+MACKY_DEV_CONSOLE=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live.log 2>&1 &
+```
+
 - La configuración local vive en `~/Library/Application Support/MackyGames/TheSims2/launch.cfg` (fuera de git).
 - Las partidas y archivos de usuario van directo en `~/Documents/Games/The Sims 2/` vía `macky::ConfigureGameSaveRoot("The Sims 2", "EA Games/The Sims 2")` (con `Keep Downloaded` en iCloud).
 - Si cambias el traductor de shaders (`d3d9_shader_translator.cpp`), borra `~/Library/Application Support/MackyGames/The Sims 2/shader_cache` antes de probar para no cargar MSL viejo.
