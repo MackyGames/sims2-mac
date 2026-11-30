@@ -200,40 +200,102 @@ public:
 
     void Update() {
         const uint64_t seq = macky::HostCursorSeq();
-        if (seq == seen_seq_) return;
-        seen_seq_ = seq;
-        const macky::HostCursorState st = macky::GetHostCursor();
-        SDL_Cursor* next = nullptr;
-        const auto& img = st.image;
-        if (st.custom && img.width > 0 && img.height > 0 &&
-            img.rgba.size() == static_cast<size_t>(img.width) * img.height * 4u) {
-            SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormatFrom(
-                const_cast<uint8_t*>(img.rgba.data()), static_cast<int>(img.width), static_cast<int>(img.height), 32,
-                static_cast<int>(img.width * 4u), SDL_PIXELFORMAT_RGBA32);
-            if (surf) {
-                next = SDL_CreateColorCursor(surf, static_cast<int>(img.hot_x), static_cast<int>(img.hot_y));
-                SDL_FreeSurface(surf);
-            }
-            if (!next) std::cerr << "[TheSims2] SDL_CreateColorCursor fallo: " << SDL_GetError() << "\n";
+        if (seq != seen_seq_) {
+            seen_seq_ = seq;
+            Apply(macky::GetHostCursor());
+        } else if (frames_.size() > 1) {
+            Animate();
         }
-        SDL_SetCursor(next ? next : SDL_GetDefaultCursor());
-        if (custom_) SDL_FreeCursor(custom_);
-        custom_ = next;
-        SDL_ShowCursor(st.visible ? SDL_ENABLE : SDL_DISABLE);
     }
 
     // Back to the macOS arrow (the game ended, or the app is closing).
     void Reset() {
-        if (custom_) {
-            SDL_SetCursor(SDL_GetDefaultCursor());
-            SDL_FreeCursor(custom_);
-            custom_ = nullptr;
-        }
+        if (!frames_.empty() || system_) SDL_SetCursor(SDL_GetDefaultCursor());
+        Free();
         SDL_ShowCursor(SDL_ENABLE);
     }
 
 private:
-    SDL_Cursor* custom_ = nullptr;
+    static SDL_Cursor* MakeColorCursor(const macky::HostCursorImage& img) {
+        if (img.width == 0 || img.height == 0 || img.rgba.size() != static_cast<size_t>(img.width) * img.height * 4u)
+            return nullptr;
+        SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormatFrom(
+            const_cast<uint8_t*>(img.rgba.data()), static_cast<int>(img.width), static_cast<int>(img.height), 32,
+            static_cast<int>(img.width * 4u), SDL_PIXELFORMAT_RGBA32);
+        if (!surf) return nullptr;
+        SDL_Cursor* c = SDL_CreateColorCursor(surf, static_cast<int>(img.hot_x), static_cast<int>(img.hot_y));
+        SDL_FreeSurface(surf);
+        if (!c) std::cerr << "[TheSims2] SDL_CreateColorCursor fallo: " << SDL_GetError() << "\n";
+        return c;
+    }
+
+    static SDL_SystemCursor SdlSystemCursor(macky::SystemCursorKind k) {
+        using K = macky::SystemCursorKind;
+        switch (k) {
+            case K::IBeam: return SDL_SYSTEM_CURSOR_IBEAM;
+            case K::Wait: return SDL_SYSTEM_CURSOR_WAIT;
+            case K::Crosshair: return SDL_SYSTEM_CURSOR_CROSSHAIR;
+            case K::WaitArrow: return SDL_SYSTEM_CURSOR_WAITARROW;
+            case K::SizeNWSE: return SDL_SYSTEM_CURSOR_SIZENWSE;
+            case K::SizeNESW: return SDL_SYSTEM_CURSOR_SIZENESW;
+            case K::SizeWE: return SDL_SYSTEM_CURSOR_SIZEWE;
+            case K::SizeNS: return SDL_SYSTEM_CURSOR_SIZENS;
+            case K::SizeAll: return SDL_SYSTEM_CURSOR_SIZEALL;
+            case K::No: return SDL_SYSTEM_CURSOR_NO;
+            case K::Hand: return SDL_SYSTEM_CURSOR_HAND;
+            default: return SDL_SYSTEM_CURSOR_ARROW;
+        }
+    }
+
+    void Free() {
+        for (SDL_Cursor* c : frames_) SDL_FreeCursor(c);
+        frames_.clear();
+        ms_.clear();
+        if (system_) SDL_FreeCursor(system_);
+        system_ = nullptr;
+    }
+
+    void Apply(const macky::HostCursorState& st) {
+        std::vector<SDL_Cursor*> frames;
+        std::vector<uint32_t> ms;
+        SDL_Cursor* system = nullptr;
+        if (st.custom) {
+            if (st.steps.size() > 1) { // animated .ani: one native cursor per step
+                for (const auto& step : st.steps) {
+                    if (SDL_Cursor* c = MakeColorCursor(step.image)) { frames.push_back(c); ms.push_back(step.ms); }
+                }
+            } else if (SDL_Cursor* c = MakeColorCursor(st.image)) {
+                frames.push_back(c);
+                ms.push_back(0);
+            }
+        } else {
+            system = SDL_CreateSystemCursor(SdlSystemCursor(macky::SystemCursorKindFor(st.system_id)));
+        }
+        SDL_Cursor* shown = !frames.empty() ? frames[0] : (system ? system : SDL_GetDefaultCursor());
+        SDL_SetCursor(shown);
+        Free(); // after SDL_SetCursor: the old native cursor is no longer the active one
+        frames_ = std::move(frames);
+        ms_ = std::move(ms);
+        system_ = system;
+        idx_ = 0;
+        next_tick_ = SDL_GetTicks64() + (ms_.empty() ? 0u : ms_[0]);
+        SDL_ShowCursor(st.visible ? SDL_ENABLE : SDL_DISABLE);
+    }
+
+    void Animate() {
+        const uint64_t now = SDL_GetTicks64();
+        if (now < next_tick_) return;
+        idx_ = (idx_ + 1) % frames_.size();
+        SDL_SetCursor(frames_[idx_]);
+        // Do not accumulate delay after a stall: schedule from now.
+        next_tick_ = now + std::max<uint32_t>(1u, ms_[idx_]);
+    }
+
+    std::vector<SDL_Cursor*> frames_; // custom cursor (1 frame) or animation steps
+    std::vector<uint32_t> ms_;
+    SDL_Cursor* system_ = nullptr;
+    size_t idx_ = 0;
+    uint64_t next_tick_ = 0;
     uint64_t seen_seq_ = 0;
 };
 
