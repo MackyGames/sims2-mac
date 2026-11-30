@@ -12,7 +12,6 @@
 
 #include <fcntl.h>
 #include <sys/resource.h>
-#include <sys/xattr.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -25,7 +24,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -160,29 +158,6 @@ bool WriteFileAtomic(const std::string& path, const std::string& data) {
         return false;
     }
     return true;
-}
-
-// Marks the save folders as iCloud "Keep Downloaded" so macOS never evicts saves to the cloud
-// (same mechanism as sims1-engine-arm/src/TheSims.Mac/KeepDownloaded.cs). Done once per Mac: the
-// marker lives outside iCloud, and if the user later unticks it in Finder that choice stands.
-// The attribute is what Finder writes and is undocumented by Apple; any failure is only logged.
-void ApplyKeepDownloadedOnce(const std::vector<std::string>& folders, const std::string& marker_dir) {
-    static constexpr const char* kPinAttribute = "com.apple.fileprovider.pinned#PX";
-    std::error_code ec;
-    const std::string marker = marker_dir + "/keep-downloaded-applied";
-    if (fs::exists(marker, ec)) return;
-    bool all_ok = true;
-    for (const auto& folder : folders) {
-        fs::create_directories(folder, ec); // setxattr needs the folder; the game would create it anyway
-        if (::setxattr(folder.c_str(), kPinAttribute, "1", 1, 0, 0) != 0) {
-            std::cerr << "[TheSims2] no se pudo marcar \"" << folder << "\" como Mantener descargado (errno " << errno
-                      << ")\n";
-            all_ok = false;
-        }
-    }
-    if (!all_ok) return; // retry next launch
-    fs::create_directories(marker_dir, ec);
-    std::ofstream(marker) << std::time(nullptr) << "\n";
 }
 
 void SyncUserPropsDisplayMode(const std::string& path, uint32_t width, uint32_t height) {
@@ -540,10 +515,6 @@ int main(int argc, char** argv) {
     }
 
     const std::string home = GetHomeDir();
-    // Saves live directly in ~/Documents/Games/The Sims 2 (Win32Vfs strips "EA Games/The Sims 2").
-    const std::string docs_root = home + "/Documents/Games";
-    const std::string docs_dir = docs_root + "/The Sims 2";
-    const std::string app_support_dir = home + "/Library/Application Support/MackyGames/The Sims 2";
 
     if (exe_override.empty() || native_module.empty()) {
         const LaunchConfig cfg = ReadLaunchConfig(home + "/Library/Application Support/MackyGames/TheSims2/launch.cfg", home);
@@ -553,9 +524,12 @@ int main(int argc, char** argv) {
 
     RaiseOpenFileLimit();
 
+    // Saves live directly in ~/Documents/Games/The Sims 2 (Win32Vfs strips "EA Games/The Sims 2"),
+    // pinned "Keep Downloaded" once per Mac; caches go to Application Support/MackyGames/The Sims 2.
+    const macky::GameSavePaths paths = macky::ConfigureGameSaveRoot("The Sims 2", "EA Games/The Sims 2");
+    const std::string& docs_dir = paths.game_docs_dir;
+    const std::string& app_support_dir = paths.app_support_dir;
     std::error_code ec;
-    fs::create_directories(app_support_dir, ec);
-    ApplyKeepDownloadedOnce({docs_root, docs_dir}, app_support_dir);
 
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         std::cerr << "[TheSims2] SDL_Init failed: " << SDL_GetError() << "\n";
@@ -631,8 +605,6 @@ int main(int argc, char** argv) {
     ui_state.progress = 0.04f;
     DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
 
-    macky::Win32Vfs::Instance().SetDocumentsRoot(docs_dir);
-    macky::Win32Vfs::Instance().SetDocumentsStripPrefix("EA Games/The Sims 2");
     const std::string game_root = DetectUserGameRoot();
     if (!game_root.empty()) {
         macky::Win32Vfs::Instance().SetGameRoot(game_root);
