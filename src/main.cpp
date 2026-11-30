@@ -248,16 +248,46 @@ Viewport FitViewport(float win_w, float win_h, float game_w, float game_h) {
     return {(win_w - w) * 0.5f, (win_h - h) * 0.5f, w, h};
 }
 
-// Clears to black and draws `tex` on a centered quad covering `half_w` x `half_h` in NDC.
-void PresentTexturedQuad(macky::IDirect3DDevice9* device, macky::IDirect3DTexture9* tex, float half_w, float half_h) {
+// Part of the game's back buffer that its window covers. Sims 2 sizes its window in 0x696200:
+// when the requested size is >= the monitor work area it shrinks it to work area - 10 px and
+// centers it (`lea edi, [eax-0xa]` at 0x696235). The virtual desktop is the Mac window's size and
+// the engine runs at that same resolution, so its window ends up 10 px smaller while the
+// fullscreen device keeps the full-size back buffer: the UI and the scene (laid out in the client
+// area) cover only the top-left (w-10) x (h-10), and the right and bottom 10 px keep the clear
+// colour (0x404080). A real fullscreen D3D9 device resizes its window to the back buffer; until
+// macky-core does, the host shows (and maps the mouse to) just that client area.
+struct GameContent {
+    uint32_t w, h;
+};
+
+GameContent GameContentSize(uint32_t frame_w, uint32_t frame_h, uint32_t desktop_w, uint32_t desktop_h) {
+    constexpr uint32_t kWorkAreaMargin = 10u;
+    const auto client = [](uint32_t frame, uint32_t desktop) {
+        return (frame >= desktop && desktop > kWorkAreaMargin) ? std::min(frame, desktop - kWorkAreaMargin) : frame;
+    };
+    return {client(frame_w, desktop_w), client(frame_h, desktop_h)};
+}
+
+// Where the game's client area goes in a `win_w` x `win_h` surface. A cropped full-desktop frame
+// fills it edge to edge (its aspect differs from the window's by well under 1 %); anything else
+// keeps its aspect ratio, pillarboxed or letterboxed.
+Viewport GameViewport(float win_w, float win_h, GameContent gc, uint32_t frame_w, uint32_t frame_h) {
+    if (gc.w != frame_w || gc.h != frame_h) return {0.0f, 0.0f, win_w, win_h};
+    return FitViewport(win_w, win_h, static_cast<float>(gc.w), static_cast<float>(gc.h));
+}
+
+// Clears to black and draws `tex` on a centered quad covering `half_w` x `half_h` in NDC, sampling
+// the texture from (0, 0) to (`u_max`, `v_max`).
+void PresentTexturedQuad(macky::IDirect3DDevice9* device, macky::IDirect3DTexture9* tex, float half_w, float half_h,
+                         float u_max = 1.0f, float v_max = 1.0f) {
     const macky::D3DCOLOR white = macky::D3DCOLOR_XRGB(255, 255, 255);
     const FullscreenVertex quad[6] = {
-        {-half_w,  half_h, 0.0f, white, 0.0f, 0.0f},
-        { half_w,  half_h, 0.0f, white, 1.0f, 0.0f},
-        { half_w, -half_h, 0.0f, white, 1.0f, 1.0f},
-        {-half_w,  half_h, 0.0f, white, 0.0f, 0.0f},
-        { half_w, -half_h, 0.0f, white, 1.0f, 1.0f},
-        {-half_w, -half_h, 0.0f, white, 0.0f, 1.0f},
+        {-half_w,  half_h, 0.0f, white, 0.0f,  0.0f},
+        { half_w,  half_h, 0.0f, white, u_max, 0.0f},
+        { half_w, -half_h, 0.0f, white, u_max, v_max},
+        {-half_w,  half_h, 0.0f, white, 0.0f,  0.0f},
+        { half_w, -half_h, 0.0f, white, u_max, v_max},
+        {-half_w, -half_h, 0.0f, white, 0.0f,  v_max},
     };
     device->Clear(0, nullptr, macky::D3DCLEAR_TARGET, macky::D3DCOLOR_XRGB(0, 0, 0), 1.0f, 0);
     device->BeginScene();
@@ -774,14 +804,17 @@ int main(int argc, char** argv) {
                     ex->PostHostWindowEvent(0x001Cu, gained ? 1u : 0u, 0u);
                 } else if (ex && (event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEBUTTONDOWN ||
                                   event.type == SDL_MOUSEBUTTONUP || event.type == SDL_MOUSEWHEEL)) {
-                    const uint32_t gw = game_tex_w ? game_tex_w : 800u;
-                    const uint32_t gh = game_tex_h ? game_tex_h : 600u;
+                    // Game client coordinates: the part of the frame the game's window covers.
+                    const uint32_t fw = game_tex_w ? game_tex_w : 800u;
+                    const uint32_t fh = game_tex_h ? game_tex_h : 600u;
+                    const GameContent gc = GameContentSize(fw, fh, kWidth, kHeight);
+                    const uint32_t gw = gc.w;
+                    const uint32_t gh = gc.h;
                     // SDL reports window points (kWidth x kHeight logical, not Retina pixels); map
-                    // them through the same letterboxed viewport we draw.
+                    // them through the same viewport we draw.
                     int win_w = 0, win_h = 0;
                     SDL_GetWindowSize(window, &win_w, &win_h);
-                    const Viewport vp = FitViewport(static_cast<float>(win_w), static_cast<float>(win_h),
-                                                    static_cast<float>(gw), static_cast<float>(gh));
+                    const Viewport vp = GameViewport(static_cast<float>(win_w), static_cast<float>(win_h), gc, fw, fh);
                     float mx = 0.0f, my = 0.0f;
                     if (event.type == SDL_MOUSEMOTION) {
                         mx = static_cast<float>(event.motion.x);
@@ -870,10 +903,13 @@ int main(int argc, char** argv) {
             }
 
             if (game_tex) {
-                // Back buffer is kPxWidth x kPxHeight pixels; keep the game's aspect ratio inside it.
-                const Viewport vp = FitViewport(static_cast<float>(kPxWidth), static_cast<float>(kPxHeight),
-                                                static_cast<float>(game_tex_w), static_cast<float>(game_tex_h));
-                PresentTexturedQuad(device, game_tex, vp.w / kPxWidth, vp.h / kPxHeight);
+                // Back buffer is kPxWidth x kPxHeight pixels; keep the aspect ratio of the game's
+                // client area inside it and show only that area of the frame.
+                const GameContent gc = GameContentSize(game_tex_w, game_tex_h, kWidth, kHeight);
+                const Viewport vp = GameViewport(static_cast<float>(kPxWidth), static_cast<float>(kPxHeight), gc,
+                                                 game_tex_w, game_tex_h);
+                PresentTexturedQuad(device, game_tex, vp.w / kPxWidth, vp.h / kPxHeight,
+                                    static_cast<float>(gc.w) / game_tex_w, static_cast<float>(gc.h) / game_tex_h);
             } else {
                 // Live milestone while the worker runs; the engine phase pulses and counts seconds
                 // until the first Present arrives, so a long boot never looks frozen.
