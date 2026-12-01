@@ -22,7 +22,9 @@
 
 ## In progress
 
-- [ ] **Velocidad, prioridad 1:** 4,5-5,6 FPS en el barrio (consola de desarrollo, 2026-11-30); demasiado lento para llegar a los retratos, entrar a una casa o probar CAS. Seguimiento en `macky-core/KANBAN.md`.
+- [ ] **Velocidad, prioridad 1:** de ≈9 a ≈33 FPS estimados en el barrio con el dylib v3 (28.701 entradas; medición sin manos del 2026-12-01: 511M pasos/s contra 151M, intérprete 21 % contra 50 %); falta confirmarlo jugando con la consola. Antes: 4,5-5,6 FPS (2026-11-30). Seguimiento en `macky-core/KANBAN.md`.
+- [ ] **Sims rojos en postura en T (retratos de familia y barra de familias), sigue con todos los lotes D3D9:** el resumen de descartes da 0 shaders sin traducir de 240 y 0 draws fuera de Metal, y `ProcessVertices` no se llama en el barrio; no es traducción. Sospecha: datos del skinning en GPU (constantes de huesos o índices de blend) o la textura de la piel. Siguiente: corrida corta con `MACKY_TRACE_DRAWS`/`MACKY_TRACE_STATES` con un retrato visible.
+- [ ] **`IDirect3DSurface9::GetContainer` (slot 11) devuelve `0x8876086c` (INVALIDCALL) dentro de una casa** (38 veces en una sesión): revisar contra Wine qué devuelve para superficies de texturas/RT.
 - [ ] **Probar en la app cuando la velocidad lo permita:**
   - Retratos de familia con `ProcessVertices` + vertex shader (antes: Sims rojos en postura en T).
   - Cursor dinámico (handle por `IDC_*`, `.ani` animado): el puntero cambia a mano/reloj.
