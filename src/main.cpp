@@ -42,12 +42,10 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// shared-cache Worker base URL: empty until the Worker is deployed (then sharing stays off: no prompt, no uploads).
-// Override with cache_url= in launch.cfg.
-constexpr const char* kDefaultSharedCacheUrl = "";
-// Ed25519 public key (64 hex) that signs the seed packages (macky_semilla clave-publica). Empty until the
-// maintainers generate the real key; seed downloads stay off without it.
-constexpr const char* kSeedPublicKeyHex = "";
+// shared-cache Worker (Cloudflare account "mackygames"). Override with cache_url= in launch.cfg.
+constexpr const char* kDefaultSharedCacheUrl = "https://macky-cache.mackygames.workers.dev";
+// Ed25519 public key (64 hex) that signs the seed packages (macky_semilla clave-publica).
+constexpr const char* kSeedPublicKeyHex = "82898c3481bd460fc1abd2ff06d8f6a2bd39dc8e52eac821bff8788dd03ea859";
 
 struct FullscreenVertex {
     float x, y, z;
