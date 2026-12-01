@@ -753,6 +753,7 @@ int main(int argc, char** argv) {
     }
 
     std::string hybrid_summary = "Sin ejecutable Sims2EP9.exe";
+    bool hybrid_clean_exit = false; // the game quit by itself (ExitProcess from its own menu)
     if (!exe_path.empty()) {
         std::atomic<bool> hybrid_done{false};
         std::mutex frame_mutex;
@@ -837,6 +838,7 @@ int main(int argc, char** argv) {
                         std::cout << "\n";
                     }
                     if (hres.halted_cleanly) {
+                        hybrid_clean_exit = true;
                         hybrid_summary = "x86 OK (" + std::to_string(hres.steps_executed) + " pasos)";
                     } else {
                         hybrid_summary = "x86 (" + std::to_string(hres.steps_executed) + " pasos" +
@@ -1051,7 +1053,9 @@ int main(int argc, char** argv) {
               << " | " << hybrid_summary
               << " | Saves=" << docs_dir << "\n";
 
-    bool running = true;
+    // The status screen stays only to show an error. Quitting from the game's menu closes the app,
+    // as on Windows, and so does a --max-steps measurement run.
+    bool running = !(hybrid_clean_exit || max_steps_override > 0);
     int frames = 0;
     while (running) {
         SDL_Event event{};
