@@ -10,6 +10,7 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../macky-core" "${CMAKE_CURRENT_BI
 
 add_library(sims2_data STATIC
     src/dbpf.cpp
+    src/language.cpp
     src/shader_prep.cpp
 )
 
@@ -58,6 +59,9 @@ add_custom_command(TARGET TheSims2 POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E touch "$<TARGET_BUNDLE_DIR:TheSims2>"
     COMMENT "Copying Metal library and AppIcon.icns into TheSims2.app/Contents/Resources"
 )
+
+# Text tables of the app (locale/<code>.strings) and macky-core's, into Resources/locale.
+macky_bundle_locale(TheSims2 GAME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/locale")
 
 # Seed pipeline list (keys only: shader hashes and state, no game bytes): the first start of a new
 # user already arrives compiled. Imported from friends' zips with macky-core/tools/importar_datos_amigos.
@@ -112,7 +116,17 @@ target_link_libraries(test_shader_prep
 
 add_test(NAME sims2_shader_prep COMMAND test_shader_prep)
 
+add_executable(test_language
+    tests/test_language.cpp
+)
+target_link_libraries(test_language
+    PRIVATE
+        sims2_data
+)
+target_compile_definitions(test_language PRIVATE SIMS2_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME sims2_language COMMAND test_language)
+
 # Tests rely on assert(); keep it active even in Release (see macky-core/CMakeLists.txt).
-foreach(sims2_test test_dbpf test_shader_prep)
+foreach(sims2_test test_dbpf test_shader_prep test_language)
     target_compile_options(${sims2_test} PRIVATE -UNDEBUG)
 endforeach()

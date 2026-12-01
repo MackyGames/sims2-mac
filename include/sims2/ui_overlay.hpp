@@ -6,7 +6,7 @@
 namespace sims2 {
 
 struct BootScreenState {
-    std::string status = "Iniciando...";
+    std::string status = "";  // set by the caller (sims2.boot.* texts, see locale/)
     std::string detail = "";
     float progress = 0.0f; // 0.0 .. 1.0: drives the bar and how many grid tiles are clear
     float pulse = 0.0f;    // 0.0 .. 1.0: soft glow on the active tile while a long step is running

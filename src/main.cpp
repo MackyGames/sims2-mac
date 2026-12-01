@@ -6,11 +6,13 @@
 #include "macky/shared_cache.hpp"
 #include "macky/dsound.hpp"
 #include "macky/host_cursor.hpp"
+#include "macky/locale.hpp"
 #include "macky/pe_loader.hpp"
 #include "macky/win32_keyboard.hpp"
 #include "macky/win32_system.hpp"
 #include "macky/win32_vfs.hpp"
 #include "macky/x86_hybrid.hpp"
+#include "sims2/language.hpp"
 #include "sims2/shader_prep.hpp"
 #include "sims2/ui_overlay.hpp"
 
@@ -470,7 +472,7 @@ void RegSetDword(macky::HKEY hk, const char* name, macky::DWORD value) {
         sizeof(value));
 }
 
-void SeedSims2Registry(const std::string& game_root, bool is_uc) {
+void SeedSims2Registry(const std::string& game_root, bool is_uc, const sims2::RegistryLanguage& lang) {
     auto open_create = [](const std::string& subkey, macky::HKEY& out_hk) -> bool {
         macky::DWORD disp = 0;
         return macky::RegCreateKeyExA(
@@ -494,8 +496,8 @@ void SeedSims2Registry(const std::string& game_root, bool is_uc) {
     if (open_create("SOFTWARE\\EA GAMES\\The Sims 2", hk)) {
         RegSetSz(hk, "Install Dir", base_dir);
         RegSetSz(hk, "DisplayName", "The Sims 2");
-        RegSetSz(hk, "Language", "English US");
-        RegSetSz(hk, "Locale", "en_US");
+        RegSetSz(hk, "Language", lang.language);
+        RegSetSz(hk, "Locale", lang.locale);
         RegSetSz(hk, "Suppression Exe", "");
         RegSetSz(hk, "EPsInstalled",
                  "Sims2EP1.exe,Sims2EP2.exe,Sims2EP3.exe,Sims2SP1.exe,Sims2SP2.exe,"
@@ -504,21 +506,21 @@ void SeedSims2Registry(const std::string& game_root, bool is_uc) {
         macky::RegCloseKey(hk);
     }
     if (open_create("SOFTWARE\\EA GAMES\\The Sims 2\\1.0", hk)) {
-        RegSetDword(hk, "Language", 1);
-        RegSetSz(hk, "LanguageName", "English U.S.");
+        RegSetDword(hk, "Language", lang.index);
+        RegSetSz(hk, "LanguageName", lang.base_name);
         RegSetSz(hk, "DisplayName", "The Sims 2");
         macky::RegCloseKey(hk);
     }
     if (open_create("SOFTWARE\\EA GAMES\\The Sims 2 Mansion and Garden Stuff", hk)) {
         RegSetSz(hk, "Install Dir", sp9_dir);
         RegSetSz(hk, "DisplayName", "The Sims 2 Mansion and Garden Stuff");
-        RegSetSz(hk, "Language", "English US");
+        RegSetSz(hk, "Language", lang.language);
         RegSetSz(hk, "Suppression Exe", "");
         macky::RegCloseKey(hk);
     }
     if (open_create("SOFTWARE\\EA GAMES\\The Sims 2 Mansion and Garden Stuff\\1.0", hk)) {
-        RegSetDword(hk, "Language", 1);
-        RegSetSz(hk, "LanguageName", "English U.S.");
+        RegSetDword(hk, "Language", lang.index);
+        RegSetSz(hk, "LanguageName", lang.name);
         RegSetSz(hk, "DisplayName", "The Sims 2 Mansion and Garden Stuff");
         macky::RegCloseKey(hk);
     }
@@ -639,6 +641,19 @@ int main(int argc, char** argv) {
     }
     SDL_DisableScreenSaver(); // keep the display awake while the game runs (re-enabled on exit)
 
+    // Language of the app and of the game (one code for both): macOS language mapped to the game's languages,
+    // the player's saved choice, or a one-time native picker. SDL_Init created NSApp, which the picker needs.
+    std::string lang_code;
+    {
+        macky::locale::Options lo;
+        lo.game_id = "TheSims2";
+        lo.state_dir = home + "/Library/Application Support/MackyGames/TheSims2";
+        lo.supported = sims2::SupportedCodes();
+        lang_code = macky::locale::Init(lo).code;
+        macky::SetGuestLcid(sims2::RegistryFor(lang_code).lcid);
+        std::cout << "[TheSims2] idioma: " << lang_code << " (lcid 0x" << std::hex << sims2::RegistryFor(lang_code).lcid << std::dec << ")\n";
+    }
+
     const WindowSize win_size = PickWindowSizeForPrimaryDisplay();
     const uint32_t kWidth = win_size.w;
     const uint32_t kHeight = win_size.h;
@@ -705,8 +720,8 @@ int main(int argc, char** argv) {
 
     // Step 1: Show initial screen immediately (Apple HIG loading-and-progress)
     sims2::BootScreenState ui_state;
-    ui_state.status = "Verificando archivos y carpeta de partidas...";
-    ui_state.detail = "Guardados: " + docs_dir;
+    ui_state.status = macky::L("sims2.boot.verifying");
+    ui_state.detail = macky::L("sims2.boot.saves", {docs_dir});
     ui_state.progress = 0.04f;
     DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
 
@@ -715,10 +730,10 @@ int main(int argc, char** argv) {
         macky::Win32Vfs::Instance().SetGameRoot(game_root);
     }
     const bool is_uc = !game_root.empty() && fs::exists(game_root + "/Fun with Pets/SP9", ec);
-    SeedSims2Registry(game_root, is_uc);
+    SeedSims2Registry(game_root, is_uc, sims2::RegistryFor(lang_code));
 
-    ui_state.status = "Buscando la carpeta del juego...";
-    ui_state.detail = game_root.empty() ? "Sin carpeta del juego (define SIMS2_GAME_DIR)" : game_root;
+    ui_state.status = macky::L("sims2.boot.finding_game");
+    ui_state.detail = game_root.empty() ? macky::L("sims2.boot.no_game_folder") : game_root;
     ui_state.progress = 0.12f;
     DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
 
@@ -733,7 +748,7 @@ int main(int argc, char** argv) {
     }
 
     // Step 2: Prepare shaders with live status
-    ui_state.status = "Preparando shaders para Metal...";
+    ui_state.status = macky::L("sims2.boot.shaders");
     ui_state.progress = 0.20f;
     DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
 
@@ -755,8 +770,8 @@ int main(int argc, char** argv) {
                     if (done != total && now - last_draw < std::chrono::milliseconds(33)) return;
                     last_draw = now;
                     SDL_PumpEvents(); // keep macOS from flagging the window as unresponsive
-                    ui_state.status = "Preparando shaders para Metal (" + std::to_string(st.translated_ok) + " traducidos)...";
-                    ui_state.detail = "Materials.package: script " + std::to_string(done) + " de " + std::to_string(total);
+                    ui_state.status = macky::L("sims2.boot.shaders_n", {st.translated_ok});
+                    ui_state.detail = macky::L("sims2.boot.shader_script", {done, total});
                     ui_state.progress = 0.20f + 0.35f * (total ? static_cast<float>(done) / total : 1.0f);
                     DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
                 });
@@ -764,7 +779,7 @@ int main(int argc, char** argv) {
     }
 
     // Step 3: Load & probe Sims2EP9.exe via X86HybridExecutor
-    ui_state.status = "Cargando ejecutable PE32 (Sims2EP9.exe)...";
+    ui_state.status = macky::L("sims2.boot.loading_exe");
     ui_state.progress = 0.58f;
     DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
 
@@ -784,7 +799,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::string hybrid_summary = "Sin ejecutable Sims2EP9.exe";
+    std::string hybrid_summary = macky::L("sims2.hybrid.no_exe");
     bool hybrid_clean_exit = false; // the game quit by itself (ExitProcess from its own menu)
     if (!exe_path.empty()) {
         std::atomic<bool> hybrid_done{false};
@@ -843,6 +858,8 @@ int main(int argc, char** argv) {
             t.seed_base_url = !semilla_url.empty() ? semilla_url : cache_url.empty() ? "" : cache_url + "/v1/seed/{game_id}/{exe_sha256}/";
             macky::shared_cache::Install(t);
         }
+        // Help > "Language…": reopen the picker (the choice applies on the next launch).
+        macky::locale::InstallMenu();
         // Worker milestones shown on the loading screen: 0 read PE, 1 map + Win32 setup, 2 engine running.
         std::atomic<int> boot_phase{0};
 
@@ -900,17 +917,17 @@ int main(int argc, char** argv) {
                     }
                     if (hres.halted_cleanly) {
                         hybrid_clean_exit = true;
-                        hybrid_summary = "x86 OK (" + std::to_string(hres.steps_executed) + " pasos)";
+                        hybrid_summary = macky::L("sims2.hybrid.ok", {hres.steps_executed});
                     } else {
-                        hybrid_summary = "x86 (" + std::to_string(hres.steps_executed) + " pasos" +
-                                         (hres.decrypted_code_detected ? ", .text descifrada" : "") + "): " + hres.error;
+                        hybrid_summary = macky::L(hres.decrypted_code_detected ? "sims2.hybrid.steps_decrypted" : "sims2.hybrid.steps",
+                                                  {hres.steps_executed, hres.error});
                     }
                 } else {
-                    hybrid_summary = "Error al mapear PE32 en memoria virtual";
+                    hybrid_summary = macky::L("sims2.hybrid.map_error");
                 }
                 active_exec.store(nullptr, std::memory_order_release);
             } else {
-                hybrid_summary = "Error al leer cabecera PE32";
+                hybrid_summary = macky::L("sims2.hybrid.header_error");
             }
             hybrid_done.store(true);
         });
@@ -1110,16 +1127,16 @@ int main(int argc, char** argv) {
                 const int phase = boot_phase.load(std::memory_order_acquire);
                 ui_state.pulse = 0.5f + 0.5f * std::sin(t * 3.9f);
                 if (phase == 0) {
-                    ui_state.status = "Cargando ejecutable PE32 (Sims2EP9.exe)...";
+                    ui_state.status = macky::L("sims2.boot.loading_exe");
                     ui_state.detail = fs::path(exe_path).filename().string();
                     ui_state.progress = 0.60f;
                 } else if (phase == 1) {
-                    ui_state.status = "Inicializando entorno Win32 y memoria virtual...";
-                    ui_state.detail = "Mapeando secciones e importaciones";
+                    ui_state.status = macky::L("sims2.boot.win32_env");
+                    ui_state.detail = macky::L("sims2.boot.mapping");
                     ui_state.progress = 0.68f;
                 } else {
-                    ui_state.status = "Iniciando motor del juego...";
-                    ui_state.detail = std::to_string(static_cast<int>(t)) + " s · esperando el primer cuadro";
+                    ui_state.status = macky::L("sims2.boot.engine");
+                    ui_state.detail = macky::L("sims2.boot.first_frame", {static_cast<int>(t)});
                     ui_state.progress = 0.74f + 0.24f * (1.0f - std::exp(-t / 45.0f));
                 }
                 DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
@@ -1134,10 +1151,9 @@ int main(int argc, char** argv) {
     // Step 4: Ready state
     const uint32_t ram_mb = static_cast<uint32_t>(mem.dwTotalPhys / (1024 * 1024));
     const uint32_t vram_mb = device->GetAvailableTextureMem() / (1024 * 1024);
-    ui_state.status = "Listo · " + std::to_string(shader_stats.translated_ok) + " shaders Metal · " + hybrid_summary;
-    ui_state.detail = "RAM " + std::to_string(ram_mb) + " MB · VRAM " + std::to_string(vram_mb) +
-                      " MB · Audio " + (speaker_cfg == macky::DSSPEAKER_7POINT1 ? "7.1" : (speaker_cfg == macky::DSSPEAKER_5POINT1 ? "5.1" : "Estéreo")) +
-                      " · Presiona Esc para salir";
+    ui_state.status = macky::L("sims2.boot.ready", {shader_stats.translated_ok, hybrid_summary});
+    const std::string audio_layout = speaker_cfg == macky::DSSPEAKER_7POINT1 ? "7.1" : (speaker_cfg == macky::DSSPEAKER_5POINT1 ? "5.1" : macky::L("sims2.audio.stereo"));
+    ui_state.detail = macky::L("sims2.boot.ready_detail", {ram_mb, vram_mb, audio_layout});
     ui_state.progress = 1.0f;
     ui_state.pulse = 0.0f;
     DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
