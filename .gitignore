@@ -20,3 +20,6 @@ build/
 # Configuración local de Claude y capturas del juego (contenido de EA, nunca en git)
 .claude/settings.local.json
 docs/capturas/
+
+# Espacio de ingeniería inversa local (código descompilado con copyright, nunca en git)
+re/
