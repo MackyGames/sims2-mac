@@ -2,6 +2,7 @@
 
 #include "macky/d3d9.hpp"
 #include "macky/dev_console.hpp"
+#include "macky/diag_export.hpp"
 #include "macky/dsound.hpp"
 #include "macky/host_cursor.hpp"
 #include "macky/pe_loader.hpp"
@@ -595,6 +596,9 @@ int main(int argc, char** argv) {
         dev_console_cfg = cfg.dev_console;
     }
 
+    // Keep the last log lines in memory for Help > "Enviar datos de rendimiento..." (still forwards them).
+    macky::diag::StartLogCapture();
+
     RaiseOpenFileLimit();
 
     // Saves live directly in ~/Documents/Games/The Sims 2 (Win32Vfs strips "EA Games/The Sims 2"),
@@ -781,6 +785,18 @@ int main(int argc, char** argv) {
                 return p;
             };
             macky::devconsole::Install(dc);
+        }
+        // Help > "Enviar datos de rendimiento...": zip on the Desktop with pso_user.tsv, the coverage map,
+        // the exe's SHA-256 and a log without personal paths (the user sends it; no network).
+        {
+            macky::diag::Options dg;
+            dg.app_name = "The Sims 2";
+            dg.exe_path = exe_path;
+            dg.shader_cache_dir = app_support_dir + "/shader_cache";
+            const char* cov_env = std::getenv("MACKY_COVERAGE");
+            dg.coverage_dir = (cov_env && *cov_env) ? cov_env : home + "/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg";
+            dg.extra_info = {{"game", "sims2-mac"}};
+            macky::diag::Install(dg);
         }
         // Worker milestones shown on the loading screen: 0 read PE, 1 map + Win32 setup, 2 engine running.
         std::atomic<int> boot_phase{0};

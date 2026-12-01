@@ -32,6 +32,19 @@ build/macky_core/macky_recomp ~/Downloads/rld-s2mg/Sims2EP9.exe \
      "$HOME/Library/Application Support/MackyGames/TheSims2/sims2_native.dylib"
 ```
 
+- **Datos de rendimiento de amigos** (pipelines y cobertura, al estilo NX2Apple: `pso_user.tsv` → `pso_manifest.tsv` por juego). Módulo genérico `macky/diag_export.hpp` de `macky-core`; sin red, el amigo manda el zip él mismo.
+  1. **Pídeselo así:** "Abre The Sims 2, juega 15-20 minutos (barrio, casas, construir y comprar, sin tirones raros), ciérralo, vuelve a abrirlo y ve a **Ayuda > Enviar datos de rendimiento…**. Te deja un `.zip` en el Escritorio; mándamelo." El mapa de cobertura solo existe si se corrió con `MACKY_COVERAGE="$HOME/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg"` y se escribe al cerrar el juego; los pipelines se guardan siempre.
+  2. **El zip** (todo metadata): `info.txt` (SHA-256 del exe, versiones, Mac/GPU/macOS), `pso_user.tsv`, `coverage/exec.bin` + `coverage/edges.txt` y `log.txt` sin rutas personales.
+  3. **Importa** (carpeta con los zips o zips sueltos; primero sin `--apply` para ver qué aporta cada amigo, necesita `macky_pso_seed` compilado):
+
+```bash
+../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac            # vista previa
+../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac --apply    # escribe data/
+git add data && git commit    # data/pso_manifest.tsv y data/coverage/<sha256>/; nunca el zip ni el log
+```
+
+  El importador rechaza zips con otro exe (`data/exe_sha256.txt`), archivos inesperados, aristas rotas o una cobertura de otro tamaño; descarta las líneas de pipeline corruptas y deduplica. Después recompila el `.app` (CMake copia `data/pso_manifest.tsv` a `Resources/`) y regenera el `.dylib` con `macky_recomp --coverage data/coverage/<sha256>`.
+
 - **Consola de desarrollo** (módulo `macky/dev_console.hpp` de `macky-core`): menú View > "Consola de desarrollo" (⌥⌘D), un panel flotante con estado (corriendo / detenido / posiblemente colgado tras 5 s sin avance), pasos/s, FPS y draws por frame, RAM (RSS), último EIP interpretado, si hay código ARM64 nativo activo y la cola del log (200 líneas, botón copiar). Solo existe con el flag; sin él no hay menú, ni hilos, ni pipes. Se activa con `MACKY_DEV_CONSOLE=1` en el entorno o con `dev_console=1` en `launch.cfg`:
 
 ```bash

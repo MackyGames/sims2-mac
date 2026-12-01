@@ -1,0 +1,3 @@
+# SHA-256 de los Sims2EP9.exe que este repo acepta al importar datos de amigos (uno por línea).
+# El importador rechaza los zips cuyo info.txt traiga otro hash: su mapa de cobertura no encajaría.
+94ca5098cc5d715d883304e6850d4ab043c47cc4c142dbfa85f82edb37d44cb0  # rld-s2mg
