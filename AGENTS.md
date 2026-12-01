@@ -38,6 +38,8 @@ build/macky_core/macky_recomp ~/Downloads/rld-s2mg/Sims2EP9.exe \
 MACKY_DEV_CONSOLE=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live.log 2>&1 &
 ```
 
+- **`MessageBoxA/W` del juego** abren un diálogo nativo de macOS (el emulador espera). Para corridas sin interfaz (`--max-steps`, tests) usa `MACKY_MSGBOX=yes|no|ok|cancel|ask` (por defecto `ask`): devuelve ese botón si existe para el `uType`, si no el botón por defecto, y lo registra en stderr. La pregunta de arranque `0x40014` (poco espacio en disco, `0xee8888`) exige `yes` para seguir.
+
 - La configuración local vive en `~/Library/Application Support/MackyGames/TheSims2/launch.cfg` (fuera de git).
 - Las partidas y archivos de usuario van directo en `~/Documents/Games/The Sims 2/` vía `macky::ConfigureGameSaveRoot("The Sims 2", "EA Games/The Sims 2")` (con `Keep Downloaded` en iCloud).
 - Si cambias el traductor de shaders (`d3d9_shader_translator.cpp`), borra `~/Library/Application Support/MackyGames/The Sims 2/shader_cache` antes de probar para no cargar MSL viejo.
