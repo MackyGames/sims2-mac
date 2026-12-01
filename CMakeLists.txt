@@ -59,6 +59,17 @@ add_custom_command(TARGET TheSims2 POST_BUILD
     COMMENT "Copying Metal library and AppIcon.icns into TheSims2.app/Contents/Resources"
 )
 
+# Seed pipeline list (keys only: shader hashes and state, no game bytes): the first start of a new
+# user already arrives compiled. Imported from friends' zips with macky-core/tools/importar_datos_amigos.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/data/pso_manifest.tsv")
+    add_custom_command(TARGET TheSims2 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/data/pso_manifest.tsv"
+            "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Resources/pso_manifest.tsv"
+        COMMENT "Copying data/pso_manifest.tsv into TheSims2.app/Contents/Resources"
+    )
+endif()
+
 enable_testing()
 
 add_executable(test_dbpf
