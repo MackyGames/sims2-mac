@@ -22,15 +22,19 @@
 
 ## In progress
 
-- [ ] **Probar Pleasantview 3D + Familias con `macky-core` `bbc4f41` (Lotes 11-A..13) y `sims2_native.dylib` (18,782 funciones ARM64):**
-  - Confirmar velocidad/FPS tras Lote 13 + 18,782 funciones ARM64.
-  - Regenerar `~/Documents/Games/The Sims 2/Thumbnails/` (previa confirmación) para validar que las miniaturas de Familias ya muestran los Sims completos (vertex skinning de Lote 12) y revisar render de plumbobs sobre casas habitadas.
-  - Entrar a una casa (lote 3D), probar Crear un Sim (CAS) y guardar/cargar partida.
-- [ ] **Cursor dinámico en macOS:** el puntero de *The Sims 2* aparece pero no cambia de estado (reloj de arena, mano, cámara). Revisar envío de `WM_SETCURSOR` (`0x0020`) hacia `0x6973d0` y soporte de cursores animados `.ani`.
-- [ ] **Módulo de desarrollo en `macky-core`: menú `View` (antes de `Window`) → Consola de desarrollo** bajo flag de desarrollo (`NSMenu` + `NSPanel` flotante en AppKit con estado vivo corriendo/detenido, pasos/s, FPS, RAM, último `EIP` y log en vivo).
+- [ ] **Velocidad, prioridad 1:** 4,5-5,6 FPS en el barrio (consola de desarrollo, 2026-11-30); demasiado lento para llegar a los retratos, entrar a una casa o probar CAS. Seguimiento en `macky-core/KANBAN.md`.
+- [ ] **Probar en la app cuando la velocidad lo permita:**
+  - Retratos de familia con `ProcessVertices` + vertex shader (antes: Sims rojos en postura en T).
+  - Cursor dinámico (handle por `IDC_*`, `.ani` animado): el puntero cambia a mano/reloj.
+  - Plumbobs sobre casas habitadas (hoy abren un hueco que muestra el fondo; lo ataca el lote B de copias D3D9 en GPU de `macky-core`) y hover blanco con X roja en botones (solo Metal 4).
+  - Entrar a una casa (lote 3D), Crear un Sim (CAS) y guardar/cargar partida.
+- [ ] **Video de intro del barrio se repite cada vez que se entra:** el juego sí guarda (`TempDBSegmentPackedFile_*.tmp` → `MoveFile` a `.package` y `NeighborhoodManager.package`, todo con éxito), pero no recuerda que ya lo mostró. En estudio con Ghidra (`re/`).
+- [ ] **Crash al abrir un segundo barrio (no reproducido después):** `0xef0969` lee `NULL` porque el gestor de recursos devolvió nulo al pedir el IDNO (`type=0xAC8A7A2E`, `instance=1`, interfaz `0xAC8A7A29`, en `0xef095c`). Coincidió con la reescritura de seis `N00x_Neighborhood.package` a las 18:51-18:52.
 - [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente con el mapa de cobertura del bundle para generar `sims2_native.dylib` + `MTLBinaryArchive` en `~/Library/Application Support/MackyGames/TheSims2/`
 
 ## Done
+
+- [x] 2026-11-30: **Consola de desarrollo (`MACKY_DEV_CONSOLE=1`, View → Consola de desarrollo, ⌥⌘D)** probada en la app: estado, pasos/s, FPS, RAM, último EIP, código nativo activo y log con "Copiar log". **Salir desde el menú del juego cierra la app** (`b5228cb`; la pantalla de estado queda solo para errores). Caché de pipelines persistente entre corridas: `archive_hits=52, archive_misses=0`.
 
 - [x] 2026-11-30: **¡Hito: Pleasantview 3D vivo en Apple Silicon Metal 4 nativo (pasto verde, calles limpias, agua, casas, UI del barrio y panel de Familias)!** En `macky-core`: `x87 0xD9 F4..F9` + `FCMOVU/NU` (`280201b`), `IUnknown::QueryInterface` real para las 18 interfaces COM de D3D9 (`50e9c5b`), barrido completo SSE/SSE2/SSE3 de todo `Sims2EP9.exe` (`ebc6532`), barrido total x87/x86 sobre 2.7 M instrucciones alcanzables (`FNSTENV`/`FLDENV`/`FNSAVE`/`FRSTOR`, 80-bit `Inf`/`NaN`, `PREFETCH`, `IDirect3D9::QueryInterface`, `5f461fd`), FFP texgen + `D3DTS_TEXTURE0..3` + `PROJECTED` + `oFog = 1.0` (`4cd5203`, corrigió terreno negro y calles), refcounting real en los 8 `Set*` de D3D9 + filtro de pipelines sin color en `MTLBinaryArchive` + deduplicación de spam `d3d9d.dll` (`1ca3230`), regla general de primera corrida "Preparando el juego" en `macky-core/AGENTS.md` (`60a0674`). En `sims2-mac`: ícono del Dock fijado desde código (`ApplyBundleDockIcon`, `ebcf2d4`), limpieza de 19 builds temporales y LaunchServices, adopción de `macky::ConfigureGameSaveRoot` (`e6b61aa`), recompilado contra `macky-core` `bbc4f41` (Lotes 11-A..13, **23/23 `ctest` en verde**) y `sims2_native.dylib` regenerado con **18,782 funciones ARM64** (772,978 direcciones de cobertura)
 
