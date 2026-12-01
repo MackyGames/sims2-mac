@@ -93,3 +93,13 @@ MACKY_DEV_CONSOLE=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live
 - **Capa `.ooa` / `core/activation.dll`:** El `Sims2EP9.exe` de EA está envuelto por `.ooa` (Origin Online Activation), que oculta su tabla de importaciones estática. Pendiente definir estrategia para ejecución sin depender de EA App.
 - **Body Shop y `.Sims2Pack`:** `TS2BodyShop.exe` y `PackageInstaller.exe` solo vienen en discos originales / *Ultimate Collection* de EA (`Fun with Pets/SP9/CSBin/`); falta definir cómo orientar a usuarios de *Legacy Collection* (Steam) si quieren usar Body Shop, y replicar fielmente la UI de `PackageInstaller` en nativo.
 - **Tablero:** [KANBAN.md](KANBAN.md) (`Backlog`, `In progress`, `Done`).
+
+## Telemetría de rendimiento y semillas (opt-in)
+
+El sistema vive en `macky-core` (ver su `AGENTS.md` e `infra/telemetria-worker/README.md`); aquí solo se conecta, en `src/main.cpp`, con `game_id = "sims2-mac"`:
+
+- **Apagado hasta desplegar el Worker:** `kDefaultTelemetryUrl` y `kSeedPublicKeyHex` están vacíos. Sin URL no hay diálogo, ni ítem de menú, ni envíos. Para probarlo: `telemetria_url=<url del Worker>` en `~/Library/Application Support/MackyGames/TheSims2/launch.cfg`; `semilla_url=` solo si la semilla viene de otra fuente (por defecto `<telemetria_url>/v1/seed/sims2-mac/<sha256 del exe>/`).
+- **`coverage=1` en `launch.cfg`:** graba la cobertura sin `MACKY_COVERAGE` (en `.../TheSims2/coverage-rld-s2mg`). Las copias de prueba que se reparten a los amigos la llevan encendida.
+- **Consentimiento:** diálogo una sola vez ("¿Compartir telemetría de rendimiento anónima…?"), en `telemetria.cfg`; reversible en *Ayuda > Compartir datos de rendimiento*. Se envía solo en salida normal (el juego salió por su menú o se cerró la ventana), nunca tras un crash.
+- **Datos que llegan a este repo** con `macky-core/tools/importar_datos_amigos --desde-r2 --juego sims2-mac --apply`: `data/pso_manifest.tsv` y `data/coverage/<sha256>/`. `data/exe_sha256.txt` es la lista permitida del Worker (`scripts/sincronizar_juegos.py`).
+- **Semilla firmada:** al abrir baja `version.json` y compañía; si hay cobertura nueva deja `telemetria/recompilar.flag` en esa carpeta (gancho `on_seed`; falta conectarlo a la recompilación del `.dylib` en "Preparando el juego": abierto).

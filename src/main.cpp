@@ -3,6 +3,7 @@
 #include "macky/d3d9.hpp"
 #include "macky/dev_console.hpp"
 #include "macky/diag_export.hpp"
+#include "macky/telemetry.hpp"
 #include "macky/dsound.hpp"
 #include "macky/host_cursor.hpp"
 #include "macky/pe_loader.hpp"
@@ -38,6 +39,13 @@
 namespace fs = std::filesystem;
 
 namespace {
+
+// Telemetry Worker base URL: empty until the Worker is deployed (then telemetry stays off: no prompt, no uploads).
+// Override with telemetria_url= in launch.cfg.
+constexpr const char* kDefaultTelemetryUrl = "";
+// Ed25519 public key (64 hex) that signs the seed packages (macky_semilla clave-publica). Empty until the
+// maintainers generate the real key; seed downloads stay off without it.
+constexpr const char* kSeedPublicKeyHex = "";
 
 struct FullscreenVertex {
     float x, y, z;
@@ -75,11 +83,17 @@ std::string DetectUserGameRoot() {
 //   exe=/path/to/Sims2EP9.exe
 //   native_module=/path/to/Sims2EP9.dylib
 //   dev_console=1   (development: View > Consola de desarrollo; same as MACKY_DEV_CONSOLE=1)
+//   coverage=1      (record code coverage without MACKY_COVERAGE; test copies ship with it on)
+//   telemetria_url= (base URL of the telemetry Worker; empty = telemetry off, see macky-core/infra/telemetria-worker)
+//   semilla_url=    (base URL of the signed seed package; default: <telemetria_url>/v1/seed/<game>/<exe sha256>/)
 // Empty lines and lines starting with '#' are ignored; a leading "~/" expands to $HOME.
 struct LaunchConfig {
     std::string exe;
     std::string native_module;
     bool dev_console = false; // dev_console=1: View > Consola de desarrollo (also MACKY_DEV_CONSOLE=1)
+    bool coverage = false;    // coverage=1: same as MACKY_COVERAGE=<default coverage folder>
+    std::string telemetria_url; // telemetria_url=: Worker base URL
+    std::string semilla_url;    // semilla_url=: seed package base URL (ends with '/')
 };
 
 std::string Trim(const std::string& s) {
@@ -103,6 +117,9 @@ LaunchConfig ReadLaunchConfig(const std::string& path, const std::string& home) 
         if (key == "exe") cfg.exe = value;
         else if (key == "native_module") cfg.native_module = value;
         else if (key == "dev_console") cfg.dev_console = macky::devconsole::ParseFlag(value);
+        else if (key == "coverage") cfg.coverage = macky::devconsole::ParseFlag(value);
+        else if (key == "telemetria_url") cfg.telemetria_url = value;
+        else if (key == "semilla_url") cfg.semilla_url = value;
     }
     return cfg;
 }
@@ -588,6 +605,8 @@ int main(int argc, char** argv) {
 
     const std::string home = GetHomeDir();
     bool dev_console_cfg = false;
+    std::string telemetria_url = kDefaultTelemetryUrl, semilla_url;
+    bool user_quit = false; // the user closed the window: a normal exit for telemetry
 
     if (no_native_module) native_module.clear();
     if (exe_override.empty() || native_module.empty()) {
@@ -595,6 +614,11 @@ int main(int argc, char** argv) {
         if (exe_override.empty()) exe_override = cfg.exe;
         if (native_module.empty() && !no_native_module) native_module = cfg.native_module;
         dev_console_cfg = cfg.dev_console;
+        if (!cfg.telemetria_url.empty()) telemetria_url = cfg.telemetria_url;
+        semilla_url = cfg.semilla_url;
+        // coverage=1: record coverage without environment variables (the recorder reads MACKY_COVERAGE).
+        if (cfg.coverage && !std::getenv("MACKY_COVERAGE"))
+            ::setenv("MACKY_COVERAGE", (home + "/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg").c_str(), 1);
     }
 
     // Keep the last log lines in memory for Help > "Enviar datos de rendimiento..." (still forwards them).
@@ -801,6 +825,23 @@ int main(int argc, char** argv) {
             dg.coverage_dir = (cov_env && *cov_env) ? cov_env : home + "/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg";
             dg.extra_info = {{"game", "sims2-mac"}};
             macky::diag::Install(dg);
+        }
+        // Opt-in performance telemetry + signed seed downloads (macky-core telemetry.hpp): asks once, uploads the
+        // delta on a clean exit. Off while telemetria_url is empty.
+        {
+            macky::telemetry::Options t;
+            t.game_id = "sims2-mac";
+            t.app_name = "The Sims 2";
+            t.exe_path = exe_path;
+            t.state_dir = home + "/Library/Application Support/MackyGames/TheSims2";
+            t.shader_cache_dir = app_support_dir + "/shader_cache";
+            const char* cov_env = std::getenv("MACKY_COVERAGE");
+            t.coverage_dir = (cov_env && *cov_env) ? cov_env : t.state_dir + "/coverage-rld-s2mg";
+            t.endpoint_url = telemetria_url;
+            t.seed_public_key_hex = kSeedPublicKeyHex;
+            // {game_id} and {exe_sha256} are filled in by Install once the exe hash is known.
+            t.seed_base_url = !semilla_url.empty() ? semilla_url : telemetria_url.empty() ? "" : telemetria_url + "/v1/seed/{game_id}/{exe_sha256}/";
+            macky::telemetry::Install(t);
         }
         // Worker milestones shown on the loading screen: 0 read PE, 1 map + Win32 setup, 2 engine running.
         std::atomic<int> boot_phase{0};
@@ -1117,6 +1158,7 @@ int main(int argc, char** argv) {
             if (event.type == SDL_QUIT ||
                 (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)) {
                 running = false;
+                if (event.type == SDL_QUIT) user_quit = true;
             }
         }
         DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
@@ -1133,5 +1175,6 @@ int main(int argc, char** argv) {
     SDL_DestroyWindow(window);
     SDL_EnableScreenSaver();
     SDL_Quit();
+    if (hybrid_clean_exit || user_quit) macky::telemetry::MarkCleanExit(); // the exit hook uploads after the coverage map is written
     return 0;
 }
