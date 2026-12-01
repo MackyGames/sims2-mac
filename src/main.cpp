@@ -833,7 +833,7 @@ int main(int argc, char** argv) {
                         if (exec.LiftedFunctionCount() > 0) {
                             const auto& ls = exec.GetLiftedStats();
                             std::cout << " | native_calls=" << ls.native_calls << " interp_fallbacks=" << ls.interp_handoffs
-                                      << " import_calls=" << ls.import_calls;
+                                      << " import_calls=" << ls.import_calls << " interp_steps=" << ls.interp_steps;
                         }
                         std::cout << "\n";
                     }
@@ -877,8 +877,39 @@ int main(int argc, char** argv) {
         const auto worker_start = std::chrono::steady_clock::now();
         HostCursorPresenter cursor;
 
+        // MACKY_AUTOCLICK="<virtual s>:<x>,<y>[;...]" (dev/measurement only): a left click at game
+        // coordinates once the guest's virtual clock passes each time, so a scene that needs clicks
+        // (the barrio) can be measured unattended and repeatably. Off unless the variable is set.
+        struct AutoClick { double t; uint32_t x, y; };
+        std::vector<AutoClick> autoclicks;
+        if (const char* ac = std::getenv("MACKY_AUTOCLICK")) {
+            std::string spec(ac);
+            size_t pos = 0;
+            while (pos < spec.size()) {
+                size_t end = spec.find(';', pos);
+                if (end == std::string::npos) end = spec.size();
+                double t = 0; unsigned x = 0, y = 0;
+                if (std::sscanf(spec.substr(pos, end - pos).c_str(), "%lf:%u,%u", &t, &x, &y) == 3) autoclicks.push_back({t, x, y});
+                pos = end + 1;
+            }
+        }
+        size_t next_autoclick = 0;
+
         while (!hybrid_done.load()) {
             cursor.Update();
+            if (next_autoclick < autoclicks.size()) {
+                if (auto* ex = active_exec.load(std::memory_order_acquire)) {
+                    const AutoClick& c = autoclicks[next_autoclick];
+                    if (static_cast<double>(ex->PeekVirtualMicros()) / 1e6 >= c.t) {
+                        const uint32_t lp = (c.y << 16) | (c.x & 0xFFFFu);
+                        ex->PostHostWindowEvent(0x0200u, 0u, lp);      // WM_MOUSEMOVE
+                        ex->PostHostWindowEvent(0x0201u, 0x0001u, lp); // WM_LBUTTONDOWN
+                        ex->PostHostWindowEvent(0x0202u, 0u, lp);      // WM_LBUTTONUP
+                        std::fprintf(stderr, "[autoclick] t=%.3fs (%u,%u)\n", c.t, c.x, c.y);
+                        ++next_autoclick;
+                    }
+                }
+            }
             SDL_Event event{};
             while (SDL_PollEvent(&event)) {
                 auto* ex = active_exec.load(std::memory_order_acquire);

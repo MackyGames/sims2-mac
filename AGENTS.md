@@ -38,6 +38,7 @@ build/macky_core/macky_recomp ~/Downloads/rld-s2mg/Sims2EP9.exe \
 MACKY_DEV_CONSOLE=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live.log 2>&1 &
 ```
 
+- **Medir el barrio sin manos:** `MACKY_AUTOCLICK="<s virtuales>:<x>,<y>;..."` hace clic izquierdo en coordenadas del juego cuando el reloj virtual pasa cada tiempo (solo medición), y `MACKY_PERF_LOG=5` imprime cada 5 s de pared pasos/s, Present/s (con `MACKY_DEV_CONSOLE=1`), virtual/pared y % interpretado. Con la ventana de 1552×1008, el selector de barrios aparece hacia t≈88 s: `95:1062,476` pasa a la página de Pleasantview y `100:585,483` lo abre (el barrio dibuja hacia t≈115 s).
 - La configuración local vive en `~/Library/Application Support/MackyGames/TheSims2/launch.cfg` (fuera de git).
 - Las partidas y archivos de usuario van directo en `~/Documents/Games/The Sims 2/` vía `macky::ConfigureGameSaveRoot("The Sims 2", "EA Games/The Sims 2")` (con `Keep Downloaded` en iCloud).
 - Si cambias el traductor de shaders (`d3d9_shader_translator.cpp`), borra `~/Library/Application Support/MackyGames/The Sims 2/shader_cache` antes de probar para no cargar MSL viejo.
