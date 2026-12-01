@@ -22,7 +22,10 @@
 
 ## In progress
 
-- [ ] **Sims rojos en postura en T (retratos de familia y barra de familias), sigue con todos los lotes D3D9:** el resumen de descartes da 0 shaders sin traducir de 240 y 0 draws fuera de Metal, y `ProcessVertices` no se llama en el barrio; no es traducción. Sospecha: datos del skinning en GPU (constantes de huesos o índices de blend) o la textura de la piel. Siguiente: corrida corta con `MACKY_TRACE_DRAWS`/`MACKY_TRACE_STATES` con un retrato visible.
+- [ ] **Sims rojos en postura en T, ahora solo en ALGUNOS retratos de familia (2026-12-01):** con los lotes D3D9 de `macky-core` una parte ya se ve bien; en Riverblossom Hills siguen rojas 5 de 11 familias. 0 shaders sin traducir; no es traducción. Lo lleva la sesión de `macky-core` (D3D9).
+- [ ] **Objetos de barrio sin textura (Riverblossom Hills):** un rectángulo blanco plano (cartel), un silo negro y un granero con techo azul. Textura/material faltante o formato mal convertido; zona D3D9 de `macky-core`.
+- [ ] **Idioma del juego en español sin verificar:** el mapeo y el registro (`Language`/`Locale` `es_ES`, LCID) están; falta abrir con `idioma.cfg` = `es` y confirmar que el juego carga `Res/Locale/Spanish`. Tu macOS tiene `en-US` primero, por eso arrancó en inglés (correcto según la regla).
+- [ ] **Envío de la caché compartida sin confirmar en el bucket:** la app reportó `enviados=1 en_cola=5` (delta inicial de 295 pipelines, 600k direcciones y 60k aristas en 6 tandas), pero `wrangler r2 bucket info` daba 0 objetos justo después; revisar cuando se actualice el conteo o en el Worker.
 - [ ] **`IDirect3DSurface9::GetContainer` (slot 11) devuelve `0x8876086c` (INVALIDCALL) dentro de una casa** (38 veces en una sesión): revisar contra Wine qué devuelve para superficies de texturas/RT.
 - [ ] **Probar en la app cuando la velocidad lo permita:**
   - Retratos de familia con `ProcessVertices` + vertex shader (antes: Sims rojos en postura en T).
@@ -34,6 +37,8 @@
 - [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente con el mapa de cobertura del bundle para generar `sims2_native.dylib` + `MTLBinaryArchive` en `~/Library/Application Support/MackyGames/TheSims2/`
 
 ## Done
+
+- [x] 2026-12-01: **Teclado fiel a Windows** (`GetLocaleInfoA` con página ANSI 1252; antes el texto nunca llegaba a la UI): se escribe el apellido en CAS con mayúsculas y minúsculas. **Caché compartida** (`macky-cache` en la cuenta `mackygames` de Cloudflare, consentimiento sin preselección, envío al salir con cola) y **semillas firmadas** (clave en `~/Library/Application Support/MackyGames/keys/`). **Localización** en los 22 idiomas del juego (macOS mapeado; selector si no coincide; Ayuda → Idioma…). **Menú de exportación** de datos (Ayuda → Enviar datos de rendimiento…, sin probar en pantalla). **Dylib v4** (35.486 entradas, cobertura de 1,54M): 854M pasos/s de promedio y 0,8 % en el intérprete. **Cajas azules del barrio:** no son bug; son los marcadores `fxCube` que el juego muestra solo con el catálogo de Decoraciones abierto (modo 5, `0x61b5f8`).
 
 - [x] 2026-12-01: **~60 FPS en el juego, confirmado jugando** (consola de desarrollo y `[perf]`: `present/s≈59`, `virt/wall≈1.0`, intérprete 0,1-4 %), con `macky-core` `52e69c8` y el dylib v3 (28.701 entradas, cobertura de 1,15M instrucciones). Antes: 4,5-5,6 FPS (2026-11-30). Medición sin manos previa en el barrio: 511M pasos/s contra 151M con el dylib viejo. **Pipelines al estilo NX2Apple en la caché real:** 216 en `pso_user.tsv`, 18 archives con índice, 2.º arranque de prueba con 172 preparados en 0,66 s y 0 en frío.
 
