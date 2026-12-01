@@ -22,7 +22,6 @@
 
 ## In progress
 
-- [ ] **Velocidad, prioridad 1:** de ≈9 a ≈33 FPS estimados en el barrio con el dylib v3 (28.701 entradas; medición sin manos del 2026-12-01: 511M pasos/s contra 151M, intérprete 21 % contra 50 %); falta confirmarlo jugando con la consola. Antes: 4,5-5,6 FPS (2026-11-30). Seguimiento en `macky-core/KANBAN.md`.
 - [ ] **Sims rojos en postura en T (retratos de familia y barra de familias), sigue con todos los lotes D3D9:** el resumen de descartes da 0 shaders sin traducir de 240 y 0 draws fuera de Metal, y `ProcessVertices` no se llama en el barrio; no es traducción. Sospecha: datos del skinning en GPU (constantes de huesos o índices de blend) o la textura de la piel. Siguiente: corrida corta con `MACKY_TRACE_DRAWS`/`MACKY_TRACE_STATES` con un retrato visible.
 - [ ] **`IDirect3DSurface9::GetContainer` (slot 11) devuelve `0x8876086c` (INVALIDCALL) dentro de una casa** (38 veces en una sesión): revisar contra Wine qué devuelve para superficies de texturas/RT.
 - [ ] **Probar en la app cuando la velocidad lo permita:**
@@ -35,6 +34,8 @@
 - [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente con el mapa de cobertura del bundle para generar `sims2_native.dylib` + `MTLBinaryArchive` en `~/Library/Application Support/MackyGames/TheSims2/`
 
 ## Done
+
+- [x] 2026-12-01: **~60 FPS en el juego, confirmado jugando** (consola de desarrollo y `[perf]`: `present/s≈59`, `virt/wall≈1.0`, intérprete 0,1-4 %), con `macky-core` `52e69c8` y el dylib v3 (28.701 entradas, cobertura de 1,15M instrucciones). Antes: 4,5-5,6 FPS (2026-11-30). Medición sin manos previa en el barrio: 511M pasos/s contra 151M con el dylib viejo. **Pipelines al estilo NX2Apple en la caché real:** 216 en `pso_user.tsv`, 18 archives con índice, 2.º arranque de prueba con 172 preparados en 0,66 s y 0 en frío.
 
 - [x] 2026-11-30: **Consola de desarrollo (`MACKY_DEV_CONSOLE=1`, View → Consola de desarrollo, ⌥⌘D)** probada en la app: estado, pasos/s, FPS, RAM, último EIP, código nativo activo y log con "Copiar log". **Salir desde el menú del juego cierra la app** (`b5228cb`; la pantalla de estado queda solo para errores). Caché de pipelines persistente entre corridas: `archive_hits=52, archive_misses=0`.
 
