@@ -5,6 +5,7 @@
 #include "macky/dsound.hpp"
 #include "macky/host_cursor.hpp"
 #include "macky/pe_loader.hpp"
+#include "macky/win32_keyboard.hpp"
 #include "macky/win32_system.hpp"
 #include "macky/win32_vfs.hpp"
 #include "macky/x86_hybrid.hpp"
@@ -630,6 +631,9 @@ int main(int argc, char** argv) {
         return 1;
     }
     sims2::ApplyBundleDockIcon();
+    // Typed text arrives as SDL_TEXTINPUT (the character the macOS layout/dead keys/IME composed) and
+    // becomes WM_CHAR in cp1252; without this SDL sends no text events at all.
+    SDL_StartTextInput();
 
     // Retina: the back buffer and the loading-screen texture use the drawable's real pixels
     // (2x on Retina), while the game's virtual desktop and the mouse mapping stay in points.
@@ -854,19 +858,14 @@ int main(int argc, char** argv) {
             hybrid_done.store(true);
         });
 
-        auto sdl_key_to_vk = [](SDL_Keycode sym) -> uint32_t {
-            if (sym == SDLK_ESCAPE) return 0x1Bu;
-            if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) return 0x0Du;
-            if (sym == SDLK_SPACE) return 0x20u;
-            if (sym == SDLK_BACKSPACE) return 0x08u;
-            if (sym == SDLK_TAB) return 0x09u;
-            if (sym == SDLK_LEFT) return 0x25u;
-            if (sym == SDLK_UP) return 0x26u;
-            if (sym == SDLK_RIGHT) return 0x27u;
-            if (sym == SDLK_DOWN) return 0x28u;
-            if (sym >= 'a' && sym <= 'z') return static_cast<uint32_t>(sym - 'a' + 'A');
-            if (sym >= '0' && sym <= '9') return static_cast<uint32_t>(sym);
-            return 0u;
+        // Keyboard: macky::win32kbd maps SDL scancodes (HID usages) to VK/scancode/lParam like
+        // Windows and turns SDL text into WM_CHAR in cp1252 (see macky/win32_keyboard.hpp).
+        macky::win32kbd::HostKeyboard host_kbd;
+        std::vector<macky::win32kbd::PostedMessage> kbd_out;
+        auto sync_lock_toggles = [&](macky::X86HybridExecutor* ex) {
+            const SDL_Keymod mods = SDL_GetModState();
+            ex->SetHostKeyToggle(macky::win32kbd::VK_CAPITAL, (mods & KMOD_CAPS) != 0);
+            ex->SetHostKeyToggle(macky::win32kbd::VK_NUMLOCK, (mods & KMOD_NUM) != 0);
         };
 
         macky::IDirect3DTexture9* game_tex = nullptr;
@@ -917,19 +916,27 @@ int main(int argc, char** argv) {
                     if (ex) ex->RequestStop();
                     break;
                 } else if (ex && (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)) {
-                    const uint32_t vk = sdl_key_to_vk(event.key.keysym.sym);
-                    if (vk != 0) {
-                        const uint32_t msg = (event.type == SDL_KEYDOWN) ? 0x0100u : 0x0101u;
-                        ex->PostHostWindowEvent(msg, vk, (event.type == SDL_KEYUP) ? 0xC0000001u : 0x00000001u);
-                        if (event.type == SDL_KEYDOWN && vk >= 0x20u && vk <= 0x7Eu) {
-                            ex->PostHostWindowEvent(0x0102u, vk, 0x00000001u); // WM_CHAR
-                        }
-                    }
+                    kbd_out.clear();
+                    host_kbd.OnKey(static_cast<unsigned>(event.key.keysym.scancode), event.type == SDL_KEYDOWN,
+                                   event.key.repeat != 0, kbd_out);
+                    for (const auto& m : kbd_out) ex->PostHostWindowEvent(m.message, m.wparam, m.lparam);
+                    sync_lock_toggles(ex);
+                } else if (ex && event.type == SDL_TEXTINPUT) {
+                    kbd_out.clear();
+                    host_kbd.OnText(event.text.text, kbd_out);
+                    for (const auto& m : kbd_out) ex->PostHostWindowEvent(m.message, m.wparam, m.lparam);
                 } else if (ex && event.type == SDL_WINDOWEVENT &&
                            (event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED ||
                             event.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
                     // WM_ACTIVATEAPP: wParam 1 = this app is now active, 0 = another app took focus.
                     const bool gained = event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED;
+                    if (!gained) { // keys released while in the background would stay down for the game
+                        kbd_out.clear();
+                        host_kbd.OnFocusLost(kbd_out);
+                        for (const auto& m : kbd_out) ex->PostHostWindowEvent(m.message, m.wparam, m.lparam);
+                    } else {
+                        sync_lock_toggles(ex);
+                    }
                     ex->PostHostWindowEvent(0x001Cu, gained ? 1u : 0u, 0u);
                 } else if (ex && (event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEBUTTONDOWN ||
                                   event.type == SDL_MOUSEBUTTONUP || event.type == SDL_MOUSEWHEEL)) {
