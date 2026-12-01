@@ -3,7 +3,7 @@
 #include "macky/d3d9.hpp"
 #include "macky/dev_console.hpp"
 #include "macky/diag_export.hpp"
-#include "macky/telemetry.hpp"
+#include "macky/shared_cache.hpp"
 #include "macky/dsound.hpp"
 #include "macky/host_cursor.hpp"
 #include "macky/pe_loader.hpp"
@@ -40,9 +40,9 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// Telemetry Worker base URL: empty until the Worker is deployed (then telemetry stays off: no prompt, no uploads).
-// Override with telemetria_url= in launch.cfg.
-constexpr const char* kDefaultTelemetryUrl = "";
+// shared-cache Worker base URL: empty until the Worker is deployed (then sharing stays off: no prompt, no uploads).
+// Override with cache_url= in launch.cfg.
+constexpr const char* kDefaultSharedCacheUrl = "";
 // Ed25519 public key (64 hex) that signs the seed packages (macky_semilla clave-publica). Empty until the
 // maintainers generate the real key; seed downloads stay off without it.
 constexpr const char* kSeedPublicKeyHex = "";
@@ -84,15 +84,15 @@ std::string DetectUserGameRoot() {
 //   native_module=/path/to/Sims2EP9.dylib
 //   dev_console=1   (development: View > Consola de desarrollo; same as MACKY_DEV_CONSOLE=1)
 //   coverage=1      (record code coverage without MACKY_COVERAGE; test copies ship with it on)
-//   telemetria_url= (base URL of the telemetry Worker; empty = telemetry off, see macky-core/infra/telemetria-worker)
-//   semilla_url=    (base URL of the signed seed package; default: <telemetria_url>/v1/seed/<game>/<exe sha256>/)
+//   cache_url= (base URL of the shared-cache Worker; empty = sharing off, see macky-core/infra/cache-worker)
+//   semilla_url=    (base URL of the signed seed package; default: <cache_url>/v1/seed/<game>/<exe sha256>/)
 // Empty lines and lines starting with '#' are ignored; a leading "~/" expands to $HOME.
 struct LaunchConfig {
     std::string exe;
     std::string native_module;
     bool dev_console = false; // dev_console=1: View > Consola de desarrollo (also MACKY_DEV_CONSOLE=1)
     bool coverage = false;    // coverage=1: same as MACKY_COVERAGE=<default coverage folder>
-    std::string telemetria_url; // telemetria_url=: Worker base URL
+    std::string cache_url; // cache_url=: Worker base URL
     std::string semilla_url;    // semilla_url=: seed package base URL (ends with '/')
 };
 
@@ -118,7 +118,7 @@ LaunchConfig ReadLaunchConfig(const std::string& path, const std::string& home) 
         else if (key == "native_module") cfg.native_module = value;
         else if (key == "dev_console") cfg.dev_console = macky::devconsole::ParseFlag(value);
         else if (key == "coverage") cfg.coverage = macky::devconsole::ParseFlag(value);
-        else if (key == "telemetria_url") cfg.telemetria_url = value;
+        else if (key == "cache_url") cfg.cache_url = value;
         else if (key == "semilla_url") cfg.semilla_url = value;
     }
     return cfg;
@@ -605,8 +605,8 @@ int main(int argc, char** argv) {
 
     const std::string home = GetHomeDir();
     bool dev_console_cfg = false;
-    std::string telemetria_url = kDefaultTelemetryUrl, semilla_url;
-    bool user_quit = false; // the user closed the window: a normal exit for telemetry
+    std::string cache_url = kDefaultSharedCacheUrl, semilla_url;
+    bool user_quit = false; // the user closed the window: a normal exit for the shared cache
 
     if (no_native_module) native_module.clear();
     if (exe_override.empty() || native_module.empty()) {
@@ -614,7 +614,7 @@ int main(int argc, char** argv) {
         if (exe_override.empty()) exe_override = cfg.exe;
         if (native_module.empty() && !no_native_module) native_module = cfg.native_module;
         dev_console_cfg = cfg.dev_console;
-        if (!cfg.telemetria_url.empty()) telemetria_url = cfg.telemetria_url;
+        if (!cfg.cache_url.empty()) cache_url = cfg.cache_url;
         semilla_url = cfg.semilla_url;
         // coverage=1: record coverage without environment variables (the recorder reads MACKY_COVERAGE).
         if (cfg.coverage && !std::getenv("MACKY_COVERAGE"))
@@ -826,10 +826,10 @@ int main(int argc, char** argv) {
             dg.extra_info = {{"game", "sims2-mac"}};
             macky::diag::Install(dg);
         }
-        // Opt-in performance telemetry + signed seed downloads (macky-core telemetry.hpp): asks once, uploads the
-        // delta on a clean exit. Off while telemetria_url is empty.
+        // Opt-in shared build cache + signed seed downloads (macky-core shared_cache.hpp): asks once, uploads the
+        // delta on a clean exit. Off while cache_url is empty.
         {
-            macky::telemetry::Options t;
+            macky::shared_cache::Options t;
             t.game_id = "sims2-mac";
             t.app_name = "The Sims 2";
             t.exe_path = exe_path;
@@ -837,11 +837,11 @@ int main(int argc, char** argv) {
             t.shader_cache_dir = app_support_dir + "/shader_cache";
             const char* cov_env = std::getenv("MACKY_COVERAGE");
             t.coverage_dir = (cov_env && *cov_env) ? cov_env : t.state_dir + "/coverage-rld-s2mg";
-            t.endpoint_url = telemetria_url;
+            t.endpoint_url = cache_url;
             t.seed_public_key_hex = kSeedPublicKeyHex;
             // {game_id} and {exe_sha256} are filled in by Install once the exe hash is known.
-            t.seed_base_url = !semilla_url.empty() ? semilla_url : telemetria_url.empty() ? "" : telemetria_url + "/v1/seed/{game_id}/{exe_sha256}/";
-            macky::telemetry::Install(t);
+            t.seed_base_url = !semilla_url.empty() ? semilla_url : cache_url.empty() ? "" : cache_url + "/v1/seed/{game_id}/{exe_sha256}/";
+            macky::shared_cache::Install(t);
         }
         // Worker milestones shown on the loading screen: 0 read PE, 1 map + Win32 setup, 2 engine running.
         std::atomic<int> boot_phase{0};
@@ -1175,6 +1175,6 @@ int main(int argc, char** argv) {
     SDL_DestroyWindow(window);
     SDL_EnableScreenSaver();
     SDL_Quit();
-    if (hybrid_clean_exit || user_quit) macky::telemetry::MarkCleanExit(); // the exit hook uploads after the coverage map is written
+    if (hybrid_clean_exit || user_quit) macky::shared_cache::MarkCleanExit(); // the exit hook uploads after the coverage map is written
     return 0;
 }
