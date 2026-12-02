@@ -13,6 +13,7 @@
 #include "macky/win32_system.hpp"
 #include "macky/win32_vfs.hpp"
 #include "macky/x86_hybrid.hpp"
+#include "sims2/delete_key.hpp"
 #include "sims2/language.hpp"
 #include "sims2/prepare_screen.hpp"
 #include "sims2/steam_guest.hpp"
@@ -941,6 +942,12 @@ int main(int argc, char** argv) {
                 // while the loader kept the virtual CPU busy. MACKY_CLOCK=det restores the
                 // reproducible clock for debugging.
                 exec.SetClockPolicy(macky::X86HybridExecutor::ClockPolicy::kWallSync);
+                // Mac delete key: Backspace in text controls, Delete (sell the held object) elsewhere.
+                exec.SetHostInputFilter([filter = sims2::DeleteKeyFilter{}](macky::X86HybridExecutor& e,
+                                                                           macky::X86HybridExecutor::HostWindowEvent& ev) mutable {
+                    filter.Apply([&e](uint32_t va, uint32_t& out) { return e.ReadGuestU32(va, out); }, ev.message,
+                                 ev.wparam, ev.lparam);
+                });
                 exec.SetPresentFrameCallback([&](uint32_t w, uint32_t h, const uint32_t* bgra) {
                     {
                         std::lock_guard<std::mutex> lock(frame_mutex);
@@ -1010,7 +1017,7 @@ int main(int argc, char** argv) {
         // Keyboard: macky::win32kbd maps SDL scancodes (HID usages) to VK/scancode/lParam like
         // Windows and turns SDL text into WM_CHAR in cp1252 (see macky/win32_keyboard.hpp).
         macky::win32kbd::HostKeyboard host_kbd;
-        host_kbd.SetProfile(macky::win32kbd::KeyboardProfile::Sims2Mac()); // same key messages as the Aspyr Mac port
+        host_kbd.SetProfile(macky::win32kbd::KeyboardProfile::Sims2Mac()); // Aspyr key messages + Cmd as Ctrl, Cmd+Shift+Z redo
         std::vector<macky::win32kbd::PostedMessage> kbd_out;
         auto sync_lock_toggles = [&](macky::X86HybridExecutor* ex) {
             const SDL_Keymod mods = SDL_GetModState();
