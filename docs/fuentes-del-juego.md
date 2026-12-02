@@ -4,6 +4,11 @@ Objetivo: que cualquier persona juegue *The Sims 2* en Mac con **su propia copia
 
 Orden acordado (`AGENTS.md`): primero Steam, luego EA, luego disco.
 
+**Decisiones de Esteban (2026-12-01):**
+
+- **Sí:** "Preparando el juego" puede generar el `.dylib` nativo a partir del código que SteamStub descifra en memoria, **solo en el Mac del usuario**: ni los bytes descifrados ni el `.dylib` salen de ahí (ni al repo, ni al bundle, ni a la caché compartida, ni al zip de diagnóstico). La protección sigue corriendo y validando con Steam en cada arranque: **no** se salta, no se parchea y no se emula la respuesta de licencia.
+- **Discos:** después de Steam y EA.
+
 ## 1. Inventario por fuente
 
 ### Hashes (SHA-256 del archivo completo)
@@ -50,9 +55,60 @@ Faltaban, y quedaron como familias en `macky-core` (`52bda6f`): `msvcrt` `sprint
 5. **Fidelidad de `GetModuleHandle`:** hoy `GetModuleHandleA("steamclient.dll")` devuelve `0x7e000000` (base de sistema compartida) aunque no esté cargado, y `GetModuleFileNameW` de ese handle da la ruta del exe. En Windows sería `NULL`. El DRM lo pregunta en `0x100043e4`; corregirlo puede afectar a la ruta de la UC/rld, así que va con su propia prueba.
 6. Con todo lo anterior el stub descifra `.text` en memoria y salta al OEP. **Desde ahí es otro juego binario:** el exe de 2025 no comparte direcciones con el de 2008; todos los hallazgos por dirección de `AGENTS.md` y el mapa de cobertura `coverage-rld-s2mg` son del exe de 2008. La caché ya es por SHA-256 de exe, así que el de Steam arranca su propio mapa y su propia semilla.
 
-**Legal/ético:** es el modelo de Proton: el cliente de Steam del usuario (abierto y con sesión) valida que la cuenta tenga la app; nosotros solo traducimos llamadas. `steam_bridge` ya exige `BIsSubscribedApp` y no tiene modo offline ni propiedad simulada. No se descifra `.text` fuera del propio stub, no se guarda un exe "desprotegido" y no se usa Steamless. Abierto para Esteban: la caché local ARM64 (`.dylib`) se genera desde `.text` ya descifrada en memoria; queda solo en el Mac del usuario como hoy, pero conviene confirmarlo explícitamente.
+**Legal/ético:** es el modelo de Proton: el cliente de Steam del usuario (abierto y con sesión) valida que la cuenta tenga la app; nosotros solo traducimos llamadas. `steam_bridge` no tiene modo offline ni propiedad simulada. No se descifra `.text` fuera del propio stub, no se guarda un exe "desprotegido" y no se usa Steamless. La caché local ARM64 (`.dylib`) desde `.text` descifrada en memoria quedó confirmada por Esteban (arriba), solo en el Mac del usuario.
 
 **Esfuerzo:** alto pero reutilizable (los puntos 1-3 son infraestructura que también usa AoM y cualquier juego de Steam). Del orden de 2-3 lotes grandes en `macky-core` + 1 en `sims2-mac` (mapa de cobertura del exe 2025).
+
+### Steam: cómo arranca ahora (rama `steam-cliente`, 2026-12-01)
+
+Medido sin ventana y **sin el cliente real** (`test_steam_boot`, Release, ~33-70 s), con la conexión que usa la app (`sims2::PrepareSteamGuest`, `src/steam_guest.cpp`):
+
+1. **Antes del entry:** `steam_api.dll` (import estático del exe) se carga como DLL real del juego en su base `0x3b400000` (libre bajo el exe de 2025) y su `DllMain` corre antes del stub, como el loader de Windows. `steamclient.dll` queda registrado en `C:\Program Files (x86)\Steam\steamclient.dll`, y `HKCU\Software\Valve\Steam\ActiveProcess` lleva `pid` (el de `steam_osx` si Steam para Mac está abierto, si no 0) y `SteamClientDll`.
+2. **Stub + DRM** (~1.709 M pasos, igual que antes): el DRM lee `ActiveProcess` (`0x100046a7`, `0x1000456c`), comprueba el pid con `OpenProcess`/`GetExitCodeProcess` (respondidos por el proceso real del host), hace `LoadLibraryExW` de esa ruta (`[S_API] SteamAPI_Init(): Loaded '...steamclient.dll' OK.`) y pide `CreateInterface("SteamClient017")` y `("SteamClient014")`.
+3. **Verificación del cliente** (`0x10002b60`, ~1.930 M pasos más): `GetModuleHandleExA(FROM_ADDRESS, CreateInterface)` → `GetModuleFileNameW` → lee el **archivo** `steamclient.dll` entero (21,8 MB), lo verifica y **compara los primeros `0x160` bytes de la cabecera PE en memoria con los del archivo** (`0x10002c80..0x10002cd9`, con `ImageBase` normalizado). Sin archivo: `Application load error 3:0000065434`; con una imagen fabricada: `3:0000065432`.
+   **Por eso** el puente usa el `steamclient.dll` de Valve que el usuario ya tiene en este Mac (un Steam de Windows en una botella: aquí `/Volumes/Teban SSD/Bottles/Age of Mythology Retold/drive_c/Program Files (x86)/Steam/steamclient.dll`, SHA-256 `7388369f…590e`): se mapea en su base `0x38000000` **sin correr nada de su código**, y sus 41 exports se desvían con `jmp rel32` al puente (los 13 que traducimos van al cliente nativo; el resto, como `Steam_LogOn`, detiene la corrida por nombre). Es lo que hace NotProton con el `steamclient.dll` real bajo Wine. El archivo se sirve de solo lectura (`Win32Vfs::MapFile`) y nunca se copia ni se distribuye.
+4. **Licencia** (lo único que decide): `SteamClient014` `CreateSteamPipe` → `ConnectToGlobalUser` → `GetISteamUtils("SteamUtils007")` → `GetConnectedUniverse`, `GetAppID` → `GetISteamUser("SteamUser017")` → `GetISteamGenericInterface("STEAMAPPTICKET_INTERFACE_VERSION001")` → **`GetAppOwnershipTicketData(3314070, …)`**: el boleto de propiedad firmado por Valve, que el propio DRM verifica. Con el cliente simulado (sesión iniciada, **sin** la app) no hay boleto: `Application load error 6:0000065432` y salida `0x36`. Con Steam cerrado: `steam://run/3314070//` y salida, como en Windows.
+5. Al fallar, el stub abre `Local\SteamStart_SharedMemLock` / `Local\SteamStart_SharedMemFile` (para que Steam muestre el error) y luego el `MessageBox`. No se vio ningún `STEAM_DIPC_*`: el handshake de `steam_helper` no hace falta hasta ahora.
+
+**Hasta dónde llega hoy:** hasta el boleto de propiedad. Lo que sigue (el DRM verifica el boleto, descifra `.text`, salta al OEP; el `steam_api.dll` del juego hace su `SteamAPI_Init` con `SteamClient021`/`SteamUser023`/`SteamUtils010`/`STEAMAPPS_INTERFACE_VERSION008` contra el mismo módulo) solo se puede ver con el Steam del usuario abierto: ver "Corrida de validación".
+
+**Qué se implementó** (macky-core `steam-cliente`):
+
+- **Cargador de DLL del juego** (`x86_guest_modules.cpp`, opt-in con `SetGameDllLoading`): mapeo en la base preferida o relocalizado (`.reloc` HIGHLOW), imports (shims por nombre; otra DLL del juego por nombre u ordinal; forwarders), TLS implícito + callbacks, `DllMain` por `CallGuest` (dependencias primero), imports estáticos del exe antes del entry (`BindStaticGameDlls`), `GetProcAddress` por la tabla de exports real, `GetModuleFileName`/`GetModuleHandleEx(FROM_ADDRESS)` fieles. Módulos del host (`RegisterHostModule`) con cabecera PE y exports reales.
+- **`GetModuleHandle` fiel:** NULL + `ERROR_MOD_NOT_FOUND` para un módulo que nadie cargó. En el exe de desarrollo (rld, sonda de 49,6 M pasos) el único cambio es `GetModuleHandleA("mscoree.dll")` del CRT (`0xe5cc72`), con el mismo resultado que antes (no hay `CorExitProcess`). `OpenProcess(0)` falla como en Windows.
+- **`steamclient.dll` del invitado** (`steam_bridge/steamclient_x86.{hpp,cpp}`): exports cdecl (`CreateInterface`, `Steam_BGetCallback`, `Steam_FreeLastCallback`, `Steam_GetAPICallResult`, `Steam_IsKnownInterface`, `Steam_NotifyMissingInterface`, `Steam_ReleaseThreadLocalMemory`, `Breakpad_*` no-op) y thunks `__thiscall` por versión hacia `steamclient.dylib` arm64: `SteamClient021/017/014`, `SteamUser023` (y 0..2 de 017), `SteamUtils010` (y 0..18 de 007), `STEAMAPPS_INTERFACE_VERSION008`, `STEAMAPPTICKET_INTERFACE_VERSION001`. Índices sacados del desensamblado de la API plana del `steam_api.dll` del juego (r2, solo lectura) y del propio DRM. `CSteamID` por puntero oculto de MSVC, `SteamAPICall_t` en dos palabras, callbacks copiados al heap del invitado, `SteamAppId`/`SteamGameId` al entorno del host. Un método sin traducción **detiene la corrida** con su nombre (`steamclient!SteamUtils010#14`) en vez de inventar una respuesta.
+- **Registro y pid:** `SeedGuestSteamRegistry` (solo `pid` y `SteamClientDll`, lo que el DRM leyó) y `InstallSteamProcessProbe` (vivo mientras viva `steam_osx`).
+- **Código descifrado para el AOT** (`macky/image_snapshot.hpp`): la primera vez que el código propio del juego llama un import desde `.text` reescrita, el ejecutor guarda esa `.text` en `~/Library/Application Support/MackyGames/TheSims2/decrypted/<sha256>.snap` (0600, carpeta 0700, con hash por rango). `macky_recomp --image-snapshot` la pone encima del exe antes de liftear. Al cargar, un módulo cuyo hash solo coincide con el snapshot queda **diferido**: se activa cuando la `.text` viva, descifrada por el DRM en esa misma corrida, tiene el mismo hash. Sin Steam validando no hay código y el módulo no corre.
+- **sims2-mac:** `PrepareSteamGuest` (todo lo anterior), cobertura y módulo **por exe** (`coverage-<sha16>`, `sims2_native-<sha16>.dylib`; el exe de desarrollo conserva `coverage-rld-s2mg` y `sims2_native.dylib`), "Preparando el juego" con `--image-snapshot` y el hash descifrado (sin snapshot todavía: intérprete), datos de la propia copia de Steam al usar su exe, y sin el volcado viejo `code_cache/cache_0x….bin` para ese exe.
+
+**Pendiente / riesgos:**
+
+1. **El `steamclient.dll` de Valve en el Mac del usuario.** Steam para Mac no lo trae. Hoy se busca en botellas (CrossOver, Whisky, Sikarugir, `~/.wine`, `/Volumes/*/Bottles`). Sin él el DRM se detiene en `3:0000065434`. Opciones para Esteban: (a) pedir al usuario un Steam de Windows en una botella (lo que ya hay aquí); (b) que nuestra app descargue el paquete del cliente de Windows desde el CDN de Valve con el Steam del usuario. Yo elegiría (a) para la primera versión y estudiaría (b) aparte: (b) es descargar binarios de Valve por nuestra cuenta y hay que leer sus términos antes.
+2. **Costo del arranque:** el DRM se interpreta entero en cada arranque (~3.640 M pasos con la verificación del `steamclient.dll`, ~70 s en Release). Es código de la protección: no se liftea.
+3. Callbacks y `GetAPICallResult` copian los structs tal cual (pack 4 de macOS vs pack 8 de Windows): falta la tabla de conversión por (id, tamaño) de `steam-referentes.md` §0.3.
+4. Métodos que el juego pida y no estén en las tablas: la corrida se detiene con su nombre; se agregan con evidencia del desensamblado.
+
+### Corrida de validación con el Steam del usuario (no se hizo)
+
+Requisitos: Steam para Mac abierto, con la sesión de la cuenta que tiene *The Sims 2 Legacy Collection*; `TheSims2.app` de la rama `steam-cliente` compilada y firmada; el Steam de Windows de la botella intacto (de ahí sale `steamclient.dll`).
+
+```bash
+cd /Users/eloboguerrero/GitHub/MackyGames/.worktrees/steam/sims2-mac
+EXE="/Volumes/Teban SSD/SteamLibrary/steamapps/common/The Sims 2 Legacy Collection/EP9/TSBin/Sims2EP9.exe"
+MACKY_TRACE_STEAM=1 MACKY_TRACE_MODULES=1 \
+  build/TheSims2.app/Contents/MacOS/TheSims2 --exe "$EXE" > /tmp/sims2_steam.log 2>&1 &
+```
+
+Qué mirar en `/tmp/sims2_steam.log`, en orden:
+
+1. `[TheSims2] Steam: steam_api.dll cargada | steamclient.dll de Valve: … | Steam para Mac: abierto (pid N)`.
+2. `[steamclient] CreateInterface(SteamClient017) -> ok` (si sale `native client not available`, el `steamclient.dylib` arm64 no cargó: ver `steam_bridge.hpp`).
+3. `[steamclient] STEAMAPPTICKET_INTERFACE_VERSION001#0 GetAppOwnershipTicketData -> 3314070 -> N bytes` con N > 0. Con 0: la cuenta no tiene la app o el cliente de Mac no da esa interfaz (`… -> STEAMAPPTICKET_INTERFACE_VERSION001 NULL`).
+4. Sin `Steam Error: Application load error`; luego `[x86] .text decrypted by the protection in this run: snapshot for the lifter at …/decrypted/24041f83….snap (this Mac only)`: el DRM aceptó la licencia y el juego corre.
+5. Siguiente frontera esperada: el `SteamAPI_Init` del `steam_api.dll` del juego (`CreateInterface(SteamClient021)`, `Steam_IsKnownInterface`, interfaces por `GetISteamGenericInterface`). Si se detiene con `has no translation yet`, ese nombre es el próximo método a traducir.
+6. Al cerrar: el siguiente arranque compila `sims2_native-24041f834e979cc0.dylib` desde el snapshot y lo activa solo cuando el DRM vuelva a descifrar `.text` (`[x86] deferred native module on: …`).
+
+Para repetir sin esperar el AOT: `--no-prepare`. Para ver cada import del DRM: `MACKY_TRACE_IMPORTS_FROM=1709000000`.
 
 ### EA App: *The Sims 2 Ultimate Collection*
 
@@ -91,16 +147,18 @@ Faltaban, y quedaron como familias en `macky-core` (`52bda6f`): `msvcrt` `sprint
 ## 3. Plan en orden
 
 1. **(Hecho)** Detección genérica + catálogo de Sims 2 + test de arranque del SteamStub sin ventana (`sims2_steam_boot`, `game_sources`).
-2. Cargador de DLL PE32 del invitado en `X86HybridExecutor` (mapear, relocalizar, imports, `DllMain`, `GetProcAddress` por export real) con pruebas sintéticas.
-3. `steamclient.dll` del invitado sobre `steam_bridge`: exports + thunks `__thiscall` generados para las interfaces que piden el DRM y `steam_api.dll` (lista arriba), conversión de callbacks por (id, tamaño).
-4. Registro/entorno estilo `steam_helper` + hilo del handshake `STEAM_DIPC_*`, solo con las claves que el desensamblado del DRM confirme.
-5. `GetModuleHandle` fiel para módulos no cargados (con prueba de que la UC/rld siguen igual).
-6. Prueba en la app: Steam de Mac abierto con la cuenta del usuario → `.text` descifrada → OEP → cobertura nueva del exe 2025 → semilla.
+2. **(Hecho, `steam-cliente`)** Cargador de DLL PE32 del invitado en `X86HybridExecutor` (mapear, relocalizar, imports, `DllMain`, `GetProcAddress` por export real) con pruebas sintéticas.
+3. **(Hecho para lo que pide el DRM, `steam-cliente`)** `steamclient.dll` del invitado sobre `steam_bridge`: exports + thunks `__thiscall` generados para las interfaces que piden el DRM y `steam_api.dll` (lista arriba), conversión de callbacks por (id, tamaño).
+4. **(Hecho el registro, `steam-cliente`)** Registro/entorno estilo `steam_helper` (`ActiveProcess\pid`, `SteamClientDll`); el handshake `STEAM_DIPC_*` no apareció.
+5. **(Hecho, `steam-cliente`)** `GetModuleHandle` fiel para módulos no cargados (con prueba de que la UC/rld siguen igual).
+6. Prueba en la app: Steam de Mac abierto con la cuenta del usuario → `.text` descifrada → OEP → cobertura nueva del exe 2025 → semilla (ver "Corrida de validación"; snapshot + módulo diferido ya listos).
 7. Onboarding (Paso 5) con selector y mensajes por fuente.
 8. EA App: confirmar en el desensamblado de `Activation.dll` el canal hacia la EA App; reusar el cargador de DLL.
 9. Discos: decidir con Esteban (datos desde disco + exe de otra fuente, o SCSI pass-through real).
 
 ## 4. Cómo se probó
+
+- `steam-cliente` (macky-core + sims2-mac): `x86_guest_modules` (DLL sintéticas: relocación, imports por nombre/ordinal, TLS, orden de `DllMain`, `GetModuleHandle` NULL, `steamclient.dll` host y en modo imagen de Valve sobre un cliente simulado, registro + pid, snapshot) y `sims2_steam_boot` en tres modos (`_full`: Steam cerrado → `steam://run`; `_sim`: cuenta sin el juego → error 6 en el boleto). Ninguna prueba carga el `steamclient.dylib` real ni escribe un snapshot.
 
 - `ctest` en el worktree `fuentes-juego` (macky-core `52bda6f` + sims2-mac): 40/40 en verde; `TheSims2.app` compila y pasa `codesign --verify --deep --strict`.
 - `test_game_sources` (macky-core): VDF nuevo/viejo, appmanifest, botellas, volúmenes, `InspectExe` sobre PE sintéticos (SteamStub, OOA, SecuROM, SafeDisc, sin protección) y el formateador `printf` de msvcrt.

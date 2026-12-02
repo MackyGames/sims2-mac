@@ -15,6 +15,10 @@ struct PrepareParams {
     std::string exe_path;
     std::string state_dir;                           // ~/Library/Application Support/MackyGames/TheSims2
     std::string local_coverage_dir;                  // where the recorder and the seed write coverage
+    std::string module_path;                         // "" = state_dir/sims2_native.dylib
+    // Decrypted-code snapshot of a protected exe (Steam): the module is lifted from it and its image hash is
+    // the decrypted one. "" = the exe's own bytes (rld-s2mg, with --lift-section .securom).
+    std::string image_snapshot;
     std::function<void(const BootScreenState&)> draw; // draws one frame of the boot screen
 };
 
