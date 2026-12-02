@@ -17,6 +17,7 @@ Primero lee las reglas del org en `../AGENTS.md` y el índice de síntomas en `.
 cd /Users/eloboguerrero/GitHub/MackyGames/sims2-mac
 cmake --build build && codesign --force --deep --sign - build/TheSims2.app && codesign --verify --deep --strict build/TheSims2.app
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f build/TheSims2.app
+# Las pruebas de macky-core no entran por defecto; para incluirlas: cmake -S . -B build -DMACKY_BUILD_TOOLS=ON -DMACKY_BUILD_TESTS=ON
 ctest --test-dir build --output-on-failure
 
 # Correr en vivo con log capturado
