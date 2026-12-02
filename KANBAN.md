@@ -22,6 +22,7 @@
 
 ## In progress
 
+- [ ] **Todas las funciones de Windows fieles (2026-12-02):** inventario de las 381 importaciones y las interfaces COM (fiel / parcial / stub, si el juego la llama según la cobertura, prioridad) y luego arreglo por lotes agrupados por archivo fuente, en paralelo.
 - [ ] **Teclado en modo Comprar/Construir (2026-12-01):** delete del Mac no vende el objeto levantado (el juego pide "Supr"), Cmd+Z y rehacer no hacen nada. Agente en rama `teclado-atajos` (macky-core + sims2-mac): causa, arreglo y tabla completa de atajos Windows → Mac.
 - [ ] **Guardar es lento (confirmado en uso 2026-12-01):** `SetFilePointer`/`SetEndOfFile` ya sin syscalls de más (18,6 ms → 0,1 ms por 1500 archivos, `553e293`); la causa principal es `ResolvePath`, que escanea la carpeta en cada `CreateFile` nuevo (~325 µs por archivo y crece con la carpeta). Agente en la misma rama `shims-lote-s2` con una caché por directorio.
 - [ ] **Shims riesgosos de la auditoría Ghidra (hechos en rama, falta mezclar):** `MapViewOfFile` con el archivo real y write-back, `GetCursorPos`/`ClientToScreen`/`ScreenToClient` con el origen de la ventana, `GetVolumeInformationA/W` completos (macky-core `shims-lote-s2` `553e293`, 43/43 ctest).
