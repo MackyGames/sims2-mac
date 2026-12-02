@@ -43,6 +43,7 @@
 
 ## Done
 
+- [x] 2026-12-02: **El video del logo de EA ya no se traba** (Esteban, con la build optimizada `build-release`).
 - [x] 2026-12-02: **Teclado en Comprar/Construir** verificado en uso: delete, Cmd+Z y Cmd+Y (`teclado-atajos`). Sin mencionar aún: Cmd+Shift+Z y delete en campos de texto. **Cola de la caché compartida:** salieron los 6 atascados al arrancar (`4022351`).
 - [x] 2026-12-01: **`GetContainer`** devuelve `E_NOINTERFACE` como en Windows (`f069735`, visto en el log). **Auditoría Ghidra:** las 381 importaciones tienen shim; los riesgos están en los stubs que no hacen nada.
 - [x] 2026-12-01: **Video de intro del barrio ya no se repite** al entrar a cada barrio (verificado en uso). **Crash al abrir un segundo barrio (`0xef0969`)** no ha vuelto a salir desde 2026-11-30; se reabre si aparece.
