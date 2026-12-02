@@ -13,6 +13,7 @@
 #include "macky/win32_vfs.hpp"
 #include "macky/x86_hybrid.hpp"
 #include "sims2/language.hpp"
+#include "sims2/prepare_screen.hpp"
 #include "sims2/shader_prep.hpp"
 #include "sims2/ui_overlay.hpp"
 
@@ -583,6 +584,7 @@ int main(int argc, char** argv) {
     uint64_t max_steps_override = 0;
     std::string exe_override;
     std::string native_module; // macky_recomp output for this exe (AOT ARM64)
+    bool no_prepare = false;
     bool no_native_module = false; // --no-native-module / --native-module none: interpreter only
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--smoke-test") == 0) {
@@ -596,6 +598,8 @@ int main(int argc, char** argv) {
         } else if (std::strcmp(argv[i], "--native-module") == 0 && i + 1 < argc) {
             native_module = argv[++i];
             if (native_module == "none") no_native_module = true; // control run: ignore native_module= of launch.cfg
+        } else if (std::strcmp(argv[i], "--no-prepare") == 0) {
+            no_prepare = true; // skip "Preparing the game" (same as MACKY_PREPARE=0)
         } else if (std::strcmp(argv[i], "--no-native-module") == 0) {
             no_native_module = true;
         } else if (std::strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
@@ -689,6 +693,7 @@ int main(int argc, char** argv) {
     const float kPxScale = static_cast<float>(kPxWidth) / static_cast<float>(kWidth);
     std::cout << "[TheSims2] backbuffer Metal: " << kPxWidth << "x" << kPxHeight << " px (escala " << kPxScale << "x)\n";
 
+    sims2::InstallPipelineProgressTitle(window); // pipelines n/N in the title while CreateDevice prepares them
     macky::IDirect3D9* d3d = macky::Direct3DCreate9(macky::D3D_SDK_VERSION);
     macky::D3DPRESENT_PARAMETERS pp{};
     pp.BackBufferWidth = kPxWidth;
@@ -794,6 +799,23 @@ int main(int argc, char** argv) {
                 exe_path = c;
                 break;
             }
+        }
+    }
+
+    // "Preparing the game" (prepare_screen.cpp): module for this exe, built locally from the bundle's coverage.
+    // An explicit --native-module / native_module= path wins and skips it.
+    if (!exe_path.empty() && native_module.empty() && !no_native_module && !no_prepare) {
+        sims2::PrepareParams pp;
+        pp.exe_path = exe_path;
+        pp.state_dir = home + "/Library/Application Support/MackyGames/TheSims2";
+        pp.local_coverage_dir = pp.state_dir + "/coverage-rld-s2mg";
+        pp.draw = [&](const sims2::BootScreenState& st) { DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, st); };
+        const sims2::PrepareOutcome po = sims2::PrepareGame(pp);
+        native_module = po.native_module;
+        if (po.quit) {
+            SDL_EnableScreenSaver();
+            SDL_Quit();
+            return 0;
         }
     }
 

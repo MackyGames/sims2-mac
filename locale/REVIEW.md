@@ -32,3 +32,7 @@ Estados: `por revisar` · `revisado` · `revisado con cambios`.
 | `th` | ไทย | por revisar | | | ภาษาพูดสุภาพ |
 
 Qué mirar con ojo: términos técnicos que se dejaron en inglés a propósito (shaders, pipelines, draws/frame, RSS, EIP, Metal, PE32, Win32, ARM64), la puntuación propia del idioma (espacio antes de `:` en francés, comillas «» en ruso, `：` en chino) y que ningún texto quede cortado en los diálogos (en `de`, `fi`, `hu` son los más largos).
+
+## Claves nuevas: "Preparando el juego" (2026-12-01)
+
+`sims2.boot.prepare_first_time` en los 22 idiomas, traducidas por Claude a partir del inglés, **todas por revisar**. Mirar: que "Command Line Tools" y la tecla **I** / Espacio se entiendan, y que el texto de espera no se corte en `de`, `fi`, `hu`.

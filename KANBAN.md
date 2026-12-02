@@ -8,7 +8,7 @@
   3. Emisión C++17 para ARM64 (`LiftProgram`, `RuntimePrelude`, x87/SSE2, despacho indirecto + gancho `s.interp`, tests compilados a ARM64 con `-Werror`): **hecho en `x86_lifter`**.
   4. Modo híbrido (`RegisterLiftedFunctions`, `s.interp` con centinelas anidados, `s.import_call` con shims host, `LiftedUnwind` + **espacio plano de 4 GB** para `fs:`/TEB y `VirtualAlloc`): **hecho en `x86_hybrid.cpp`**.
   5. Prueba diferencial: **hecho en `test_x86_recomp.cpp`** (módulo `.dylib` compilado con `clang++ -O2 -shared`, ida y vuelta nativo ↔ intérprete, `fs:[0]` SEH, `VirtualAlloc` alto, igualdad bit a bit de registros/flags/x87/XMM/memoria). Siguiente: correr funciones reales de `Sims2EP9.exe` compiladas en ARM64 nativo.
-  6. Pantalla "Preparando juego" al instalar.
+  6. Pantalla "Preparando juego" al instalar (rama `preparar-juego`).
   El código de SecuROM se traduce tal como corre (bytes en memoria, no los del archivo)
 - [ ] Velocidad del intérprete (~80 M pasos/s; 150.000 M pasos toman ~30 min): **no invertir de más en optimizar el intérprete ni meter JIT puro** (prohibido en el `AGENTS.md` de la raíz); la solución es la recompilación estática/híbrida a ARM64 usando `MACKY_COVERAGE`
 - [ ] **Paso 4 — Compatibilidad de instalaciones y fuentes del juego:**
@@ -34,7 +34,7 @@
   - Entrar a una casa (lote 3D), Crear un Sim (CAS) y guardar/cargar partida.
 - [ ] **Video de intro del barrio se repite cada vez que se entra:** el juego sí guarda (`TempDBSegmentPackedFile_*.tmp` → `MoveFile` a `.package` y `NeighborhoodManager.package`, todo con éxito), pero no recuerda que ya lo mostró. En estudio con Ghidra (`re/`).
 - [ ] **Crash al abrir un segundo barrio (no reproducido después):** `0xef0969` lee `NULL` porque el gestor de recursos devolvió nulo al pedir el IDNO (`type=0xAC8A7A2E`, `instance=1`, interfaz `0xAC8A7A29`, en `0xef095c`). Coincidió con la reescritura de seis `N00x_Neighborhood.package` a las 18:51-18:52.
-- [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente con el mapa de cobertura del bundle para generar `sims2_native.dylib` + `MTLBinaryArchive` en `~/Library/Application Support/MackyGames/TheSims2/`
+- [x] 2026-12-01 (rama `preparar-juego`, pendiente de validar en la app): Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente con el mapa de cobertura del bundle para generar `sims2_native.dylib` + `MTLBinaryArchive` en `~/Library/Application Support/MackyGames/TheSims2/`
 
 ## Done
 
