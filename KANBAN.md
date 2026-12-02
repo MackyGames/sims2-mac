@@ -2,6 +2,7 @@
 
 ## Backlog
 
+- [ ] **Una sola lista de pipelines para Steam, EA y discos (decisión de Esteban, 2026-12-02):** lo que coincide se reutiliza; lo que no, se crea y se agrega. `pso_manifest.tsv` ya funciona así (la clave es el efecto gráfico, no el exe). Falta: que `importar_datos_amigos` acepte los pipelines de un exe que no está en `exe_sha256.txt` (hoy rechaza el zip completo) y deje su cobertura aparte; y medir cuántos coinciden con Steam. La cobertura y el dylib siguen por exe (`coverage/<sha256>/`).
 - [ ] **Caché compartida (apagada el 2026-12-02 por decisión de Esteban):** se integra a mano hasta subir a GitHub; ahí se prueba bien. Al retomar: en las dos últimas corridas, con 6 envíos en cola, al salir no mandó ninguno (`motivo=presupuesto`).
 - [ ] **Recompilación a ARM64 (meta: jugar con código nativo).** Fases, en orden:
   1. Mapa de cobertura con el intérprete (`MACKY_COVERAGE`): qué instrucciones corren y a dónde van los saltos indirectos. Se acumula entre corridas en `~/Library/Application Support/MackyGames/TheSims2/` (sale del exe, nunca va al repo). **Hecho en uso:** tras logo + intro, 280 mil instrucciones de `.text` (~7 %), 8.556 funciones y 11.533 destinos indirectos.
