@@ -22,6 +22,7 @@
 
 ## In progress
 
+- [ ] **Regresión de velocidad D3D9 sin causa probada (2026-12-02):** la caída entró con un merge de 4 commits (`fb712c9`, `28bed9a`, `a6e5bc5`, `4989807`); `4989807` (8192 constantes) se revirtió en `92f5452` y `a8631f2` abarató `Lock`, pero los otros tres siguen y no se probaron por separado. El juego sí lee `MaxVertexShaderConst` (`0x6b2e01` → campo `0x748`). Falta medir integ-s2e con `e8ea132`. Lo lleva la sesión de `macky-core`.
 - [ ] **Todas las funciones de Windows fieles (2026-12-02):** inventario listo en `docs/inventario-shims.md` (381 importaciones: 146 fieles, 94 parciales, 141 vacías; 18 de prioridad A). Primer grupo, sin lanzar (esperaba a `teclado-atajos`, que ya terminó; falta el sí de Esteban): K1 + L2 (hilos, archivos y fechas), L1 (idioma), W (ventana y ratón) y U1 (ajustes del sistema). Después: S, K2/K3, U2, M y D.
 - [ ] **Teclado en modo Comprar/Construir (hecho, en integ-s2e; falta probarlo en el juego):** delete vende fuera de los campos de texto y borra dentro de ellos; Cmd+Shift+Z y Cmd+Y rehacen; Cmd+Z llega como Ctrl+Z. La falla de Cmd+Z con el perfil `Sims2Mac` no está explicada: el log con la falla es de una build sin ese perfil. Probar con `MACKY_TRACE_WND=1`. Tabla de atajos en `knowledge/exe/teclado-aspyr.md` (`teclado-atajos`: macky-core `f16c182`, sims2-mac `11c13af`).
 - [ ] **Guardar es lento (arreglado en integ-s2e, falta verlo en uso):** índice por carpeta en `ResolvePath` y `SetFilePointer`/`SetEndOfFile` sin syscalls de más. Banco: crear 10.000 archivos 19 s → 0,5 s; secuencia de guardado 19,3 s → 0,65 s (macky-core `shims-lote-s2` `9a77f66`, 43/43 ctest).
@@ -41,7 +42,7 @@
 
 ## Done
 
-- [x] 2026-12-01: **`GetContainer`** devuelve `E_NOINTERFACE` como en Windows (`f069735`, visto en el log). **Regresión de velocidad D3D9** (8192 constantes, `b054fa8`) revertida en `92f5452` + `a8631f2`. **Auditoría Ghidra:** las 381 importaciones tienen shim; los riesgos están en los stubs que no hacen nada.
+- [x] 2026-12-01: **`GetContainer`** devuelve `E_NOINTERFACE` como en Windows (`f069735`, visto en el log). **Auditoría Ghidra:** las 381 importaciones tienen shim; los riesgos están en los stubs que no hacen nada.
 - [x] 2026-12-01: **Video de intro del barrio ya no se repite** al entrar a cada barrio (verificado en uso). **Crash al abrir un segundo barrio (`0xef0969`)** no ha vuelto a salir desde 2026-11-30; se reabre si aparece.
 - [x] 2026-12-01: **Teclado fiel a Windows** (`GetLocaleInfoA` con página ANSI 1252; antes el texto nunca llegaba a la UI): se escribe el apellido en CAS con mayúsculas y minúsculas. **Caché compartida** (`macky-cache` en la cuenta `mackygames` de Cloudflare, consentimiento sin preselección, envío al salir con cola) y **semillas firmadas** (clave en `~/Library/Application Support/MackyGames/keys/`). **Localización** en los 22 idiomas del juego (macOS mapeado; selector si no coincide; Ayuda → Idioma…). **Menú de exportación** de datos (Ayuda → Enviar datos de rendimiento…, sin probar en pantalla). **Dylib v4** (35.486 entradas, cobertura de 1,54M): 854M pasos/s de promedio y 0,8 % en el intérprete. **Cajas azules del barrio:** no son bug; son los marcadores `fxCube` que el juego muestra solo con el catálogo de Decoraciones abierto (modo 5, `0x61b5f8`).
 
