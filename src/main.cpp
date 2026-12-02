@@ -7,6 +7,7 @@
 #include "macky/shared_cache.hpp"
 #include "macky/dsound.hpp"
 #include "macky/host_cursor.hpp"
+#include "macky/host_dialog.hpp"
 #include "macky/locale.hpp"
 #include "macky/pe_loader.hpp"
 #include "macky/win32_keyboard.hpp"
@@ -1052,9 +1053,11 @@ int main(int argc, char** argv) {
         size_t next_autoclick = 0;
 
         // Closing (red button, Cmd+Q, app menu "Salir": SDL reports all three as SDL_QUIT). The game decides, as on
-        // Windows: we post WM_CLOSE (0x10) to its window; its wndproc (0x6973d0 -> 0x696350) raises CanvasCloseEvent and
-        // the game's own quit dialog answers; with no listener it hides the window and quits by itself. We only force
-        // the stop on a second request within 3 s, an unresponsive guest, or SIGTERM/SIGINT; always flushing first.
+        // Windows: the FIRST request always posts WM_CLOSE (0x10) to its window, even when it is slow; its wndproc
+        // (0x6973d0 -> 0x696350) raises CanvasCloseEvent and the game's own quit dialog answers; with no listener it
+        // hides the window and quits by itself. Nothing that could lose a save is forced without the user: if the game
+        // does not take the close in 10 s, or the user asks again meanwhile, a native dialog asks ("seguir esperando"
+        // by default / "cerrar sin guardar"). Only SIGTERM/SIGINT or that answer force the stop; always flushing first.
         macky::InstallTerminationSignals();
         macky::CloseRequestPolicy close_policy;
         const auto close_t0 = std::chrono::steady_clock::now();
@@ -1064,17 +1067,36 @@ int main(int argc, char** argv) {
         };
         bool force_pending = false;           // stop wanted but the executor does not exist yet
         uint64_t force_deadline_ms = 0;       // after this, a stop the guest never honors ends the process
+        std::unique_ptr<macky::NativeAlertSession> close_dialog;  // non-blocking: the game keeps running behind it
         auto force_quit = [&](const char* why) {
             std::cerr << "[TheSims2] cierre forzado: " << why << "\n";
             macky::Win32Registry::Instance().FlushHkcu();
+            close_dialog.reset();
             user_quit = true;
             force_pending = true;
             force_deadline_ms = now_ms() + 15000;
         };
+        auto open_close_dialog = [&]() {
+            std::cerr << "[TheSims2] el juego no atiende el cierre: preguntando al usuario\n";
+            macky::MsgBoxSpec spec;
+            spec.buttons = {{macky::kIdCancel, nullptr, false}, {macky::kIdAbort, nullptr, true}};
+            const std::string wait_label = macky::L("macky.close.wait");
+            const std::string force_label = macky::L("macky.close.force");
+            spec.buttons[0].label = wait_label.c_str();
+            spec.buttons[1].label = force_label.c_str();
+            spec.default_index = 0;           // the safe option
+            spec.escape_id = macky::kIdCancel; // Esc = keep waiting
+            spec.icon = macky::MsgBoxIcon::Warning;
+            close_dialog = std::make_unique<macky::NativeAlertSession>(
+                macky::L("macky.close.body"), macky::L("macky.close.title", {std::string("The Sims 2")}), spec);
+        };
         auto handle_close_action = [&](macky::CloseRequestPolicy::Action a, macky::X86HybridExecutor* ex, const char* why) {
-            if (a == macky::CloseRequestPolicy::Action::ForceQuit) {
+            using Act = macky::CloseRequestPolicy::Action;
+            if (a == Act::ForceQuit) {
                 force_quit(why);
-            } else if (a == macky::CloseRequestPolicy::Action::PostClose && ex) {
+            } else if (a == Act::AskUser) {
+                open_close_dialog();
+            } else if (a == Act::PostClose && ex) {
                 std::cerr << "[TheSims2] cierre pedido: WM_CLOSE al juego\n";
                 ex->PostHostWindowEvent(macky::kWmClose, 0u, 0u);
             }
@@ -1084,11 +1106,19 @@ int main(int argc, char** argv) {
             cursor.Update();
             {
                 auto* cex = active_exec.load(std::memory_order_acquire);
-                const uint64_t pump = cex ? cex->MessagePumpCount() : 0;
                 if (macky::TerminationRequested()) {
                     handle_close_action(close_policy.OnSignal(), cex, "senal del sistema");
                 } else {
-                    handle_close_action(close_policy.Tick(now_ms(), pump), cex, "el juego no responde al cierre");
+                    handle_close_action(close_policy.Tick(now_ms()), cex, "");
+                }
+                if (close_dialog) {
+                    const int answer = close_dialog->Poll();
+                    if (answer != 0) {
+                        close_dialog.reset();
+                        SDL_FlushEvent(SDL_QUIT); // clicks made while the dialog was open are not new requests
+                        handle_close_action(close_policy.OnDialogAnswer(answer == macky::kIdAbort, hybrid_done.load()),
+                                            cex, "el usuario eligio cerrar sin guardar");
+                    }
                 }
                 if (force_pending && cex) {
                     cex->RequestStop();
@@ -1114,13 +1144,13 @@ int main(int argc, char** argv) {
                 }
             }
             SDL_Event event{};
-            while (SDL_PollEvent(&event)) {
+            // With the close dialog open its modal session reads the events: SDL must not take them.
+            while (!close_dialog && SDL_PollEvent(&event)) {
                 auto* ex = active_exec.load(std::memory_order_acquire);
                 if (event.type == SDL_QUIT) {
-                    // No executor yet (still loading) or nothing to answer: nothing for the game to decide.
-                    const auto act = ex ? close_policy.OnCloseRequest(now_ms(), ex->MessagePumpCount())
-                                        : close_policy.OnSignal();
-                    handle_close_action(act, ex, ex ? "segundo pedido de cierre o juego sin responder" : "cierre durante la carga");
+                    // No executor yet (still loading): nothing for the game to decide, the stop is immediate.
+                    const auto act = ex ? close_policy.OnCloseRequest(now_ms()) : close_policy.OnSignal();
+                    handle_close_action(act, ex, "cierre durante la carga");
                     break;
                 } else if (ex && (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)) {
                     kbd_out.clear();
@@ -1276,6 +1306,7 @@ int main(int argc, char** argv) {
             }
             SDL_Delay(16);
         }
+        close_dialog.reset(); // the game ended while the question was open: nothing left to ask
         worker.join();
         cursor.Reset();
         if (game_tex) game_tex->Release();
