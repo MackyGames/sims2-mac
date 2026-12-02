@@ -2,6 +2,17 @@
 
 ## Backlog
 
+- [ ] **Revisar The Sims 2 de Steam (Legacy Collection, appid 3314070) (Esteban, 2026-12-02; después de que el exe rld-s2mg funcione completo):**
+  - Dónde está: `/Volumes/Teban SSD/SteamLibrary/steamapps/common/The Sims 2 Legacy Collection` (corre con NotProton; sirve para comparar velocidad).
+  - Qué hay: ramas `fuentes-juego` (detecta la copia) y `steam-cliente` (carga `steam_api.dll` y llega hasta el boleto de propiedad). Protección SteamStub (`.bind`). El arranque interpreta ~70 s de esa protección; ya se aprobó traducir localmente el código que Steam descifra, con la validación de licencia en cada arranque.
+  - Falta decidir de dónde sale el `steamclient.dll` de Windows firmado por Valve: (1) el Steam de Windows en una botella o (2) bajarlo de Valve, solo tras leer sus condiciones.
+  - Falta: comparar sus pipelines y sus efectos con los nuestros, agregar el hash de su exe, su propia cobertura y su propia traducción, y una corrida de validación (con permiso).
+- [ ] **Revisar The Sims 2 de EA (Ultimate Collection) y validar la licencia con EA (Esteban, 2026-12-02; después de Steam):**
+  - Dónde está: `/Volumes/Teban SSD/Bottles/EA App/drive_c/Program Files/EA Games/The Sims 2 Ultimate Collection`.
+  - Problema: el exe de EA usa `.ooa` / `core/activation.dll` (activación de EA), que oculta sus imports y pide comprobar la licencia.
+  - Hay que investigar: cómo pide la licencia `activation.dll` y a qué proceso le habla, si la EA App de Mac sirve o hace falta la de Windows, y qué permiten las condiciones de EA. Nunca saltarse la protección: el usuario inicia sesión en su propia cuenta.
+  - Opciones por evaluar: (a) un conector nuestro que hable con la EA App instalada, como el puente de Steam; (b) en el peor caso, la EA App de Windows dentro de una botella (Sikarugir) que valide la licencia mientras el juego corre nativo. No está probado que (b) sirva: el juego nativo y la botella tienen que poder hablarse.
+  - Falta: confirmar qué tan parecido es su exe al de los discos (hoy no lo sabemos), su hash, cobertura y traducción propias.
 - [ ] **Una sola lista de pipelines para Steam, EA y discos (decisión de Esteban, 2026-12-02):** lo que coincide se reutiliza; lo que no, se crea y se agrega. `pso_manifest.tsv` ya funciona así (la clave es el efecto gráfico, no el exe). Falta: que `importar_datos_amigos` acepte los pipelines de un exe que no está en `exe_sha256.txt` (hoy rechaza el zip completo) y deje su cobertura aparte; y medir cuántos coinciden con Steam. La cobertura y el dylib siguen por exe (`coverage/<sha256>/`).
 - [ ] **Caché compartida (apagada el 2026-12-02 por decisión de Esteban):** se integra a mano hasta subir a GitHub; ahí se prueba bien. Al retomar: en las dos últimas corridas, con 6 envíos en cola, al salir no mandó ninguno (`motivo=presupuesto`).
 - [ ] **Recompilación a ARM64 (meta: jugar con código nativo).** Fases, en orden:
