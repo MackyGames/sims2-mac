@@ -2,7 +2,9 @@
 
 #include "macky/d3d9.hpp"
 #include "macky/locale.hpp"
+#include "macky/image_snapshot.hpp"
 #include "macky/prepare.hpp"
+#include "macky/x86_lifter.hpp"
 
 #include <SDL2/SDL.h>
 #include <mach-o/dyld.h>
@@ -59,8 +61,26 @@ PrepareOutcome PrepareGame(const PrepareParams& params) {
     o.helper_path = helper_env && *helper_env ? helper_env : (contents.empty() ? "" : contents + "/Helpers/macky_recomp");
     o.bundle_coverage_root = contents.empty() ? "" : contents + "/Resources/coverage";
     o.local_coverage_dir = params.local_coverage_dir;
-    o.module_path = params.state_dir + "/sims2_native.dylib";
-    o.recomp_args = {"--lift-section", ".securom"};  // SecuROM's relocated functions in the rld-s2mg exe
+    o.module_path = params.module_path.empty() ? params.state_dir + "/sims2_native.dylib" : params.module_path;
+    if (params.image_snapshot.empty()) {
+        o.recomp_args = {"--lift-section", ".securom"};  // SecuROM's relocated functions in the rld-s2mg exe
+    } else {
+        // Steam (SteamStub): the code exists only as the DRM decrypts it in memory. Without that snapshot
+        // (first launch, before the license was validated) there is nothing to lift yet.
+        std::error_code snap_ec;
+        if (!std::filesystem::exists(params.image_snapshot, snap_ec)) {
+            out.summary = "preparar: sin codigo descifrado todavia (se guarda en el primer arranque validado por Steam)";
+            return out;
+        }
+        o.recomp_args = {"--image-snapshot", params.image_snapshot};
+        const std::string exe = params.exe_path, snap_path = params.image_snapshot;
+        o.image_hash = [exe, snap_path]() -> uint32_t {
+            macky::PeImage pe;
+            macky::ImageSnapshot snap;
+            if (!pe.LoadFromFile(exe) || !macky::ReadImageSnapshot(snap_path, &snap) || !macky::ApplyImageSnapshot(pe, snap)) return 0u;
+            return macky::X86StaticLifter::ImageCodeHash(pe);
+        };
+    }
 
     auto prep_owner = std::make_unique<macky::prepare::Preparer>(o);
     macky::prepare::Preparer& prep = *prep_owner;

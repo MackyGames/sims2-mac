@@ -1,0 +1,53 @@
+#include "sims2/steam_guest.hpp"
+
+#include "sims2/sources.hpp"
+
+#include "macky/image_snapshot.hpp"
+#include "macky/steam_bridge/steamclient_x86.hpp"
+#include "macky/x86_hybrid.hpp"
+
+namespace sims2 {
+namespace {
+constexpr const char* kDevExeSha256 = "94ca5098cc5d715d883304e6850d4ab043c47cc4c142dbfa85f82edb37d44cb0"; // rld-s2mg
+}
+
+std::string CoverageDirName(const std::string& exe_sha256) {
+    if (exe_sha256.empty() || exe_sha256 == kDevExeSha256) return "coverage-rld-s2mg";
+    return "coverage-" + exe_sha256.substr(0, 16);
+}
+
+std::string NativeModuleName(const std::string& exe_sha256) {
+    if (exe_sha256.empty() || exe_sha256 == kDevExeSha256) return "sims2_native.dylib";
+    return "sims2_native-" + exe_sha256.substr(0, 16) + ".dylib";
+}
+
+SteamGuestReport PrepareSteamGuest(macky::X86HybridExecutor& exec, const SteamGuestSetup& setup) {
+    namespace sb = macky::steam_bridge;
+    SteamGuestReport r;
+    exec.SetGameDllLoading(true);
+    std::string err;
+    exec.BindStaticGameDlls(&err);
+    r.steam_api_loaded = exec.FindGuestModule("steam_api.dll") != nullptr;
+
+    sb::GuestSteamClientOptions opt;
+    opt.injected_library = setup.injected_library;
+    opt.client_dll_host_file = setup.steamclient_dll.empty() ? sb::FindWindowsSteamClientDll() : setup.steamclient_dll;
+    opt.app_id = setup.injected_library ? 0u : kSteamAppId;
+    r.steamclient_dll = opt.client_dll_host_file;
+    sb::InstallGuestSteamClient(exec, opt);
+
+    r.steam_pid = setup.steam_pid >= 0 ? static_cast<uint32_t>(setup.steam_pid) : sb::RunningSteamClientPid();
+    sb::SeedGuestSteamRegistry(r.steam_pid, opt.guest_dll_path);
+    sb::InstallSteamProcessProbe(exec, r.steam_pid);
+
+    if (!setup.state_dir.empty() && !setup.exe_sha256.empty()) {
+        r.snapshot = macky::DecryptedSnapshotPath(setup.state_dir, setup.exe_sha256);
+        exec.SetDecryptedImageSnapshot(r.snapshot);
+    }
+    r.note = std::string("steam_api.dll ") + (r.steam_api_loaded ? "cargada" : "NO cargada (" + err + ")") +
+             " | steamclient.dll de Valve: " + (r.steamclient_dll.empty() ? "no hay en este Mac (el DRM la exige)" : r.steamclient_dll) +
+             " | Steam para Mac: " + (r.steam_pid ? "abierto (pid " + std::to_string(r.steam_pid) + ")" : "cerrado");
+    return r;
+}
+
+} // namespace sims2

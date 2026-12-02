@@ -14,6 +14,9 @@
 #include "macky/x86_hybrid.hpp"
 #include "sims2/language.hpp"
 #include "sims2/prepare_screen.hpp"
+#include "sims2/steam_guest.hpp"
+#include "macky/image_snapshot.hpp"
+#include "macky/game_sources.hpp"
 #include "sims2/shader_prep.hpp"
 #include "sims2/sources.hpp"
 #include "sims2/ui_overlay.hpp"
@@ -597,6 +600,7 @@ int main(int argc, char** argv) {
     std::string exe_override;
     std::string native_module; // macky_recomp output for this exe (AOT ARM64)
     bool no_prepare = false;
+    bool coverage_cfg = false;
     bool no_native_module = false; // --no-native-module / --native-module none: interpreter only
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--smoke-test") == 0) {
@@ -632,9 +636,9 @@ int main(int argc, char** argv) {
         dev_console_cfg = cfg.dev_console;
         if (!cfg.cache_url.empty()) cache_url = cfg.cache_url;
         semilla_url = cfg.semilla_url;
-        // coverage=1: record coverage without environment variables (the recorder reads MACKY_COVERAGE).
-        if (cfg.coverage && !std::getenv("MACKY_COVERAGE"))
-            ::setenv("MACKY_COVERAGE", (home + "/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg").c_str(), 1);
+        // coverage=1: record coverage without environment variables (the recorder reads MACKY_COVERAGE);
+        // the folder is per exe, so it is set once the exe is known (below).
+        coverage_cfg = cfg.coverage;
     }
 
     // Keep the last log lines in memory for Help > "Enviar datos de rendimiento..." (still forwards them).
@@ -812,13 +816,38 @@ int main(int argc, char** argv) {
         }
     }
 
+    // Which copy this exe is (sims2/sources.hpp, by SHA-256): coverage map and native module are per exe, and
+    // the Steam copy runs with its own data root and the Steam client bridge (sims2/steam_guest.hpp).
+    const std::string state_dir = home + "/Library/Application Support/MackyGames/TheSims2";
+    std::string exe_sha256;
+    bool steam_exe = false;
+    if (!exe_path.empty()) {
+        const auto info = macky::sources::InspectExe(exe_path);
+        exe_sha256 = info.ok ? info.sha256 : std::string();
+        const sims2::KnownExe* known = exe_sha256.empty() ? nullptr : sims2::FindKnownExe(exe_sha256);
+        steam_exe = known && known->kind == sims2::SourceKind::Steam;
+        if (steam_exe) {
+            // Its own copy's data: <root>/EP9/TSBin/Sims2EP9.exe -> <root>, Legacy layout.
+            const std::string steam_root = fs::path(exe_path).parent_path().parent_path().parent_path().string();
+            if (steam_root != game_root) {
+                std::cout << "[TheSims2] exe de Steam: datos de su propia copia " << steam_root << "\n";
+                macky::Win32Vfs::Instance().SetGameRoot(steam_root);
+                SeedSims2Registry(steam_root, false, sims2::RegistryFor(lang_code));
+            }
+        }
+    }
+    const std::string coverage_dir = state_dir + "/" + sims2::CoverageDirName(exe_sha256);
+    if (coverage_cfg && !std::getenv("MACKY_COVERAGE")) ::setenv("MACKY_COVERAGE", coverage_dir.c_str(), 1);
+
     // "Preparing the game" (prepare_screen.cpp): module for this exe, built locally from the bundle's coverage.
     // An explicit --native-module / native_module= path wins and skips it.
     if (!exe_path.empty() && native_module.empty() && !no_native_module && !no_prepare) {
         sims2::PrepareParams pp;
         pp.exe_path = exe_path;
-        pp.state_dir = home + "/Library/Application Support/MackyGames/TheSims2";
-        pp.local_coverage_dir = pp.state_dir + "/coverage-rld-s2mg";
+        pp.state_dir = state_dir;
+        pp.local_coverage_dir = coverage_dir;
+        pp.module_path = state_dir + "/" + sims2::NativeModuleName(exe_sha256);
+        if (steam_exe) pp.image_snapshot = macky::DecryptedSnapshotPath(state_dir, exe_sha256);
         pp.draw = [&](const sims2::BootScreenState& st) { DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, st); };
         const sims2::PrepareOutcome po = sims2::PrepareGame(pp);
         native_module = po.native_module;
@@ -867,7 +896,7 @@ int main(int argc, char** argv) {
             dg.exe_path = exe_path;
             dg.shader_cache_dir = app_support_dir + "/shader_cache";
             const char* cov_env = std::getenv("MACKY_COVERAGE");
-            dg.coverage_dir = (cov_env && *cov_env) ? cov_env : home + "/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg";
+            dg.coverage_dir = (cov_env && *cov_env) ? cov_env : coverage_dir;
             dg.extra_info = {{"game", "sims2-mac"}};
             macky::diag::Install(dg);
         }
@@ -881,7 +910,7 @@ int main(int argc, char** argv) {
             t.state_dir = home + "/Library/Application Support/MackyGames/TheSims2";
             t.shader_cache_dir = app_support_dir + "/shader_cache";
             const char* cov_env = std::getenv("MACKY_COVERAGE");
-            t.coverage_dir = (cov_env && *cov_env) ? cov_env : t.state_dir + "/coverage-rld-s2mg";
+            t.coverage_dir = (cov_env && *cov_env) ? cov_env : coverage_dir;
             t.endpoint_url = cache_url;
             t.seed_public_key_hex = kSeedPublicKeyHex;
             // {game_id} and {exe_sha256} are filled in by Install once the exe hash is known.
@@ -899,9 +928,12 @@ int main(int argc, char** argv) {
                 boot_phase.store(1, std::memory_order_release);
                 macky::X86HybridExecutor exec;
                 active_exec.store(&exec, std::memory_order_release);
-                exec.SetCacheDirectory(app_support_dir + "/code_cache");
-                exec.SetGuestModulePath(is_uc ? "C:\\Fun with Pets\\SP9\\TSBin\\Sims2EP9.exe"
-                                              : "C:\\EP9\\TSBin\\Sims2EP9.exe");
+                // The old raw dump of a rewritten .text (code_cache/cache_0x<base>.bin) is not written for the
+                // Steam copy: its decrypted code has one place on this Mac, the 0600 snapshot of steam_guest.hpp.
+                if (!steam_exe) exec.SetCacheDirectory(app_support_dir + "/code_cache");
+                // The Steam exe always runs over its own Legacy-layout copy (steam_api.dll sits next to it).
+                exec.SetGuestModulePath(is_uc && !steam_exe ? "C:\\Fun with Pets\\SP9\\TSBin\\Sims2EP9.exe"
+                                                            : "C:\\EP9\\TSBin\\Sims2EP9.exe");
                 // Live play: the virtual clock follows real time (macky-core ClockPolicy::kWallSync).
                 // With the deterministic clock the EA logo movie, its audio and the intro timers
                 // (0x5afc9a, 0x5af72a via 0xeb90ab) ran at steps/1000 = 0.64-0.77x of real time
@@ -925,6 +957,12 @@ int main(int argc, char** argv) {
                 // it stays below the import trampolines (0x7F000000) and the TEB.
                 if (exec.LoadPe(pe, 0x70000000u)) {
                     boot_phase.store(2, std::memory_order_release);
+                    if (steam_exe) {
+                        sims2::SteamGuestSetup sg;
+                        sg.state_dir = state_dir;
+                        sg.exe_sha256 = exe_sha256;
+                        std::cout << "[TheSims2] Steam: " << sims2::PrepareSteamGuest(exec, sg).note << "\n";
+                    }
                     // Interactive play has no step limit: the app only closes when the game exits
                     // or the user quits. --smoke-test keeps a short run; --max-steps N wins over both.
                     const uint64_t step_budget = max_steps_override > 0 ? max_steps_override
