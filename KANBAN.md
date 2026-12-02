@@ -30,7 +30,7 @@
 - [ ] **Sims rojos en postura en T, ahora solo en ALGUNOS retratos de familia (2026-12-01):** con los lotes D3D9 de `macky-core` una parte ya se ve bien; en Riverblossom Hills siguen rojas 5 de 11 familias. 0 shaders sin traducir; no es traducción. Lo lleva la sesión de `macky-core` (D3D9).
 - [ ] **Objetos de barrio sin textura (Riverblossom Hills):** un rectángulo blanco plano (cartel), un silo negro y un granero con techo azul. Textura/material faltante o formato mal convertido; zona D3D9 de `macky-core`.
 - [ ] **Idioma del juego en español sin verificar:** el mapeo y el registro (`Language`/`Locale` `es_ES`, LCID) están; falta abrir con `idioma.cfg` = `es` y confirmar que el juego carga `Res/Locale/Spanish`. Tu macOS tiene `en-US` primero, por eso arrancó en inglés (correcto según la regla).
-- [ ] **Cola de la caché compartida atascada:** cada salida termina con `enviados=2 en_cola=6` (6 JSON que no se van). Agente en rama `cache-cola`.
+- [ ] **Cola de la caché compartida atascada (arreglada en integ-s2e, falta verla en uso):** el presupuesto de 3 s al salir solo alcanzaba para 2 envíos de ~1,2 s (TLS nuevo cada vez). Ahora una sesión con keep-alive (~0,2 s por envío), la cola también se vacía al arrancar en segundo plano y se registra el motivo si queda algo (macky-core `cache-cola` `4022351`).
 - [ ] **Probar en la app cuando la velocidad lo permita:**
   - Retratos de familia con `ProcessVertices` + vertex shader (antes: Sims rojos en postura en T).
   - Cursor dinámico (handle por `IDC_*`, `.ani` animado): el puntero cambia a mano/reloj.
