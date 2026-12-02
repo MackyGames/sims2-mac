@@ -156,3 +156,7 @@ set_tests_properties(sims2_steam_boot_sim PROPERTIES SKIP_RETURN_CODE 77 ENVIRON
 foreach(sims2_test test_dbpf test_shader_prep test_language test_steam_boot)
     target_compile_options(${sims2_test} PRIVATE -UNDEBUG)
 endforeach()
+
+# Manual diagnostic: the EA copy's licence check, without licence, network or child processes (docs/ea-prueba.md).
+add_executable(ea_activation_probe EXCLUDE_FROM_ALL tests/ea_activation_probe.cpp)
+target_link_libraries(ea_activation_probe PRIVATE sims2_data)
