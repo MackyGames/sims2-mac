@@ -14,6 +14,7 @@
 #include "macky/x86_hybrid.hpp"
 #include "sims2/language.hpp"
 #include "sims2/shader_prep.hpp"
+#include "sims2/sources.hpp"
 #include "sims2/ui_overlay.hpp"
 
 #include <fcntl.h>
@@ -58,23 +59,25 @@ std::string GetHomeDir() {
     return home ? std::string(home) : "/tmp";
 }
 
+// The user's copy: SIMS2_GAME_DIR, then any EA App bottle, then any Steam library (sims2/sources.hpp,
+// docs/fuentes-del-juego.md). Discs are listed by DetectInstalls but hold no runnable game folder yet.
 std::string DetectUserGameRoot() {
-    if (const char* env_dir = std::getenv("SIMS2_GAME_DIR")) {
-        if (fs::exists(env_dir)) {
-            return env_dir;
-        }
-    }
-    const std::vector<std::string> candidates = {
-        "/Volumes/Teban SSD/Bottles/EA App/drive_c/Program Files/EA Games/The Sims 2 Ultimate Collection",
-        "/Volumes/Teban SSD/SteamLibrary/steamapps/common/The Sims 2 Legacy Collection",
-    };
-    for (const auto& c : candidates) {
-        std::error_code ec;
-        if (fs::exists(c, ec)) {
-            return c;
-        }
+    for (const auto& in : sims2::DetectInstalls()) {
+        if (in.kind != sims2::SourceKind::Disc) return in.game_root;
     }
     return {};
+}
+
+// Fallback executables when neither --exe nor launch.cfg exe= names one: the Steam copy's exe first,
+// then the EA App one (the order of the old hard-coded list).
+std::vector<std::string> DetectExeCandidates() {
+    std::vector<std::string> steam, ea;
+    for (const auto& in : sims2::DetectInstalls()) {
+        if (in.kind == sims2::SourceKind::Steam) steam.push_back(in.exe_path);
+        if (in.kind == sims2::SourceKind::EaApp) ea.push_back(in.exe_path);
+    }
+    steam.insert(steam.end(), ea.begin(), ea.end());
+    return steam;
 }
 
 // Optional per-user launch settings, so a double-clicked TheSims2.app finds the user's own
@@ -785,10 +788,7 @@ int main(int argc, char** argv) {
     if (!exe_override.empty() && fs::exists(exe_override, ec)) {
         exe_path = exe_override;
     } else {
-        const std::vector<std::string> exe_candidates = {
-            "/Volumes/Teban SSD/SteamLibrary/steamapps/common/The Sims 2 Legacy Collection/EP9/TSBin/Sims2EP9.exe",
-            "/Volumes/Teban SSD/Bottles/EA App/drive_c/Program Files/EA Games/The Sims 2 Ultimate Collection/Fun with Pets/SP9/TSBin/Sims2EP9.exe",
-        };
+        const std::vector<std::string> exe_candidates = DetectExeCandidates();
         for (const auto& c : exe_candidates) {
             if (fs::exists(c, ec)) {
                 exe_path = c;
