@@ -2,6 +2,7 @@
 
 ## Backlog
 
+- [ ] **Caché compartida (apagada el 2026-12-02 por decisión de Esteban):** se integra a mano hasta subir a GitHub; ahí se prueba bien. Al retomar: en las dos últimas corridas, con 6 envíos en cola, al salir no mandó ninguno (`motivo=presupuesto`).
 - [ ] **Recompilación a ARM64 (meta: jugar con código nativo).** Fases, en orden:
   1. Mapa de cobertura con el intérprete (`MACKY_COVERAGE`): qué instrucciones corren y a dónde van los saltos indirectos. Se acumula entre corridas en `~/Library/Application Support/MackyGames/TheSims2/` (sale del exe, nunca va al repo). **Hecho en uso:** tras logo + intro, 280 mil instrucciones de `.text` (~7 %), 8.556 funciones y 11.533 destinos indirectos.
   2. Descubrimiento estático + mapa de cobertura (`CoverageMap`, `BuildCfg`): **hecho en `x86_lifter`**.
@@ -23,7 +24,6 @@
 ## In progress
 
 - [ ] **Pausas en el creador de Sims (Pelo, Ropa, edad, color de piel) y en la familia (Esteban, 2026-12-02, build optimizada):** tres cosas en el log y la grabación (`sample` de 150 s). (1) `t=936-976 s`: unos 40 s sin cuadros con 66-70 % en el intérprete, en `0x107d2fc`-`0x107d40c`; se arregla al regenerar el dylib. (2) `t=889-905 s`: 10-18 cuadros/s con poco intérprete (0,6-4,3 %) y el reloj poniéndose al día 500-850 ms/s; causa sin conocer. (3) 12 % del hilo del juego se va en excepciones de C++ del host (`_Unwind`, buscar en dyld); falta ver quién las lanza. En la grabación salieron 4 pipelines nuevos, pero en toda la corrida se compilaron 196 (545 compilaciones de shader): la primera vez pueden causar pausas; falta medir cuánto.
-- [ ] **Caché compartida al salir:** esta corrida dejó `enviados=0 en_cola=6 motivo=presupuesto`; los 6 salen al próximo arranque. Revisar por qué se gastó el presupuesto antes del primer envío.
 - [ ] **Modo Vivir lento y paso Comprar → Vivir con demora (build optimizada, 2026-12-02):** Vivir marcó 4-5 cuadros/s en t=412-427 s con 12-16 % en el intérprete (en el barrio 0,1-0,5 % y 45-59 cuadros/s); la carga de la familia ya va bien. Causa probable: código sin versión ARM64. Siguiente: al cerrar, regenerar el dylib con la cobertura nueva y medir otra vez.
 - [ ] **Todas las funciones de Windows fieles (2026-12-02):** inventario listo en `docs/inventario-shims.md` (381 importaciones: 146 fieles, 94 parciales, 141 vacías; 18 de prioridad A). Primer grupo, sin lanzar (esperaba a `teclado-atajos`, que ya terminó; falta el sí de Esteban): K1 + L2 (hilos, archivos y fechas), L1 (idioma), W (ventana y ratón) y U1 (ajustes del sistema). Después: S, K2/K3, U2, M y D.
 - [ ] **Shims riesgosos de la auditoría Ghidra (en integ-s2e, falta validar):** `MapViewOfFile` con el archivo real y write-back, `GetCursorPos`/`ClientToScreen`/`ScreenToClient` con el origen de la ventana, `GetVolumeInformationA/W` completos (macky-core `shims-lote-s2` `553e293`, 43/43 ctest).
