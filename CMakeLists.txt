@@ -26,6 +26,7 @@ target_link_libraries(sims2_data
 
 add_executable(TheSims2 MACOSX_BUNDLE
     src/main.cpp
+    src/prepare_screen.cpp
     src/ui_overlay.mm
 )
 
@@ -62,6 +63,10 @@ add_custom_command(TARGET TheSims2 POST_BUILD
 
 # Text tables of the app (locale/<code>.strings) and macky-core's, into Resources/locale.
 macky_bundle_locale(TheSims2 GAME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/locale")
+
+# "Preparing the game": macky_recomp into Contents/Helpers (signed) and the coverage maps (addresses and
+# edges per exe SHA-256, no game bytes) into Resources/coverage. The .dylib is never packaged.
+macky_bundle_recomp(TheSims2 COVERAGE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data/coverage")
 
 # Seed pipeline list (keys only: shader hashes and state, no game bytes): the first start of a new
 # user already arrives compiled. Imported from friends' zips with macky-core/tools/importar_datos_amigos.

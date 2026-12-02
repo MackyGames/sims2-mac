@@ -21,3 +21,4 @@ sims2.hybrid.steps = x86 ({0} สเต็ป): {1}
 sims2.hybrid.steps_decrypted = x86 ({0} สเต็ป, .text ถอดรหัสแล้ว): {1}
 sims2.hybrid.map_error = เกิดข้อผิดพลาดขณะแมป PE32 ลงในหน่วยความจำเสมือน
 sims2.hybrid.header_error = เกิดข้อผิดพลาดขณะอ่านส่วนหัว PE32
+sims2.boot.prepare_first_time = เฉพาะครั้งแรก: กำลังสร้างเกมเวอร์ชันเร็วสำหรับ Mac เครื่องนี้ การเปิดครั้งถัดไปจะเร็วทันที
