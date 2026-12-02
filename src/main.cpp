@@ -470,6 +470,13 @@ void RegSetDword(macky::HKEY hk, const char* name, macky::DWORD value) {
         sizeof(value));
 }
 
+// The game keeps user options in HKCU\Software\EA Games\The Sims 2; without persistence they
+// reset every launch. HKLM stays seeded each run (SeedSims2Registry); only HKCU is saved.
+void EnableSims2HkcuPersistence(const std::string& home) {
+    macky::Win32Registry::Instance().EnableHkcuPersistence(
+        home + "/Library/Application Support/MackyGames/TheSims2/registry_hkcu.json");
+}
+
 void SeedSims2Registry(const std::string& game_root, bool is_uc, const sims2::RegistryLanguage& lang) {
     auto open_create = [](const std::string& subkey, macky::HKEY& out_hk) -> bool {
         macky::DWORD disp = 0;
@@ -728,6 +735,7 @@ int main(int argc, char** argv) {
         macky::Win32Vfs::Instance().SetGameRoot(game_root);
     }
     const bool is_uc = !game_root.empty() && fs::exists(game_root + "/Fun with Pets/SP9", ec);
+    EnableSims2HkcuPersistence(home);
     SeedSims2Registry(game_root, is_uc, sims2::RegistryFor(lang_code));
 
     ui_state.status = macky::L("sims2.boot.finding_game");
@@ -1189,6 +1197,7 @@ int main(int argc, char** argv) {
     SDL_DestroyWindow(window);
     SDL_EnableScreenSaver();
     SDL_Quit();
+    macky::Win32Registry::Instance().FlushHkcu();
     if (hybrid_clean_exit || user_quit) macky::shared_cache::MarkCleanExit(); // the exit hook uploads after the coverage map is written
     return 0;
 }
