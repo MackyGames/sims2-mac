@@ -870,6 +870,12 @@ int main(int argc, char** argv) {
                 exec.SetCacheDirectory(app_support_dir + "/code_cache");
                 exec.SetGuestModulePath(is_uc ? "C:\\Fun with Pets\\SP9\\TSBin\\Sims2EP9.exe"
                                               : "C:\\EP9\\TSBin\\Sims2EP9.exe");
+                // Live play: the virtual clock follows real time (macky-core ClockPolicy::kWallSync).
+                // With the deterministic clock the EA logo movie, its audio and the intro timers
+                // (0x5afc9a, 0x5af72a via 0xeb90ab) ran at steps/1000 = 0.64-0.77x of real time
+                // while the loader kept the virtual CPU busy. MACKY_CLOCK=det restores the
+                // reproducible clock for debugging.
+                exec.SetClockPolicy(macky::X86HybridExecutor::ClockPolicy::kWallSync);
                 exec.SetPresentFrameCallback([&](uint32_t w, uint32_t h, const uint32_t* bgra) {
                     {
                         std::lock_guard<std::mutex> lock(frame_mutex);
