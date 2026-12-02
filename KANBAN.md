@@ -22,6 +22,11 @@
 
 ## In progress
 
+- [ ] **Teclado en modo Comprar/Construir (2026-12-01):** delete del Mac no vende el objeto levantado (el juego pide "Supr"), Cmd+Z y rehacer no hacen nada. Agente en rama `teclado-atajos` (macky-core + sims2-mac): causa, arreglo y tabla completa de atajos Windows → Mac.
+- [ ] **Guardar es lento (confirmado en uso 2026-12-01):** ~61k `SetEndOfFile`/`SetFilePointer` con syscalls de más en nuestros shims (`knowledge/exe/findings-neighborhood-crash-and-save-io.md`); medir con `MACKY_PROFILE=1` y aplicar los cambios sugeridos.
+- [ ] **Auditoría Ghidra vs lo ya arreglado (2026-12-01):** agente comparando hallazgos, commits, imports Win32 y métodos COM/D3D9 sin implementar; informe en el scratchpad de la sesión.
+- [ ] **Cobertura barata (rama `cobertura-barata`, macky-core `ebb483b`, 45/45 ctest):** grabar cobertura bajó de 36 a 58 M pasos/s con código nuevo (sin grabar ~86); falta mezclar en integ-s2e junto con los retratos/silo del compañero (`e8ea132`) y el diálogo de salir con el botón rojo (`cerrar-ventana`) y validar en una corrida.
+- [ ] **Crash al levantar objeto en modo Comprar (`0x4f0335`):** no se reprodujo con la traza ni en uso (2026-12-01); se reabre si vuelve en el solar comunitario donde salió (`knowledge/exe/findings-placement-marker-crash.md`).
 - [ ] **Sims rojos en postura en T, ahora solo en ALGUNOS retratos de familia (2026-12-01):** con los lotes D3D9 de `macky-core` una parte ya se ve bien; en Riverblossom Hills siguen rojas 5 de 11 familias. 0 shaders sin traducir; no es traducción. Lo lleva la sesión de `macky-core` (D3D9).
 - [ ] **Objetos de barrio sin textura (Riverblossom Hills):** un rectángulo blanco plano (cartel), un silo negro y un granero con techo azul. Textura/material faltante o formato mal convertido; zona D3D9 de `macky-core`.
 - [ ] **Idioma del juego en español sin verificar:** el mapeo y el registro (`Language`/`Locale` `es_ES`, LCID) están; falta abrir con `idioma.cfg` = `es` y confirmar que el juego carga `Res/Locale/Spanish`. Tu macOS tiene `en-US` primero, por eso arrancó en inglés (correcto según la regla).
@@ -32,12 +37,11 @@
   - Cursor dinámico (handle por `IDC_*`, `.ani` animado): el puntero cambia a mano/reloj.
   - Plumbobs sobre casas habitadas (hoy abren un hueco que muestra el fondo; lo ataca el lote B de copias D3D9 en GPU de `macky-core`) y hover blanco con X roja en botones (solo Metal 4).
   - Entrar a una casa (lote 3D), Crear un Sim (CAS) y guardar/cargar partida.
-- [ ] **Video de intro del barrio se repite cada vez que se entra:** el juego sí guarda (`TempDBSegmentPackedFile_*.tmp` → `MoveFile` a `.package` y `NeighborhoodManager.package`, todo con éxito), pero no recuerda que ya lo mostró. En estudio con Ghidra (`re/`).
-- [ ] **Crash al abrir un segundo barrio (no reproducido después):** `0xef0969` lee `NULL` porque el gestor de recursos devolvió nulo al pedir el IDNO (`type=0xAC8A7A2E`, `instance=1`, interfaz `0xAC8A7A29`, en `0xef095c`). Coincidió con la reescritura de seis `N00x_Neighborhood.package` a las 18:51-18:52.
 - [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente con el mapa de cobertura del bundle para generar `sims2_native.dylib` + `MTLBinaryArchive` en `~/Library/Application Support/MackyGames/TheSims2/`
 
 ## Done
 
+- [x] 2026-12-01: **Video de intro del barrio ya no se repite** al entrar a cada barrio (verificado en uso). **Crash al abrir un segundo barrio (`0xef0969`)** no ha vuelto a salir desde 2026-11-30; se reabre si aparece.
 - [x] 2026-12-01: **Teclado fiel a Windows** (`GetLocaleInfoA` con página ANSI 1252; antes el texto nunca llegaba a la UI): se escribe el apellido en CAS con mayúsculas y minúsculas. **Caché compartida** (`macky-cache` en la cuenta `mackygames` de Cloudflare, consentimiento sin preselección, envío al salir con cola) y **semillas firmadas** (clave en `~/Library/Application Support/MackyGames/keys/`). **Localización** en los 22 idiomas del juego (macOS mapeado; selector si no coincide; Ayuda → Idioma…). **Menú de exportación** de datos (Ayuda → Enviar datos de rendimiento…, sin probar en pantalla). **Dylib v4** (35.486 entradas, cobertura de 1,54M): 854M pasos/s de promedio y 0,8 % en el intérprete. **Cajas azules del barrio:** no son bug; son los marcadores `fxCube` que el juego muestra solo con el catálogo de Decoraciones abierto (modo 5, `0x61b5f8`).
 
 - [x] 2026-12-01: **~60 FPS en el juego, confirmado jugando** (consola de desarrollo y `[perf]`: `present/s≈59`, `virt/wall≈1.0`, intérprete 0,1-4 %), con `macky-core` `52e69c8` y el dylib v3 (28.701 entradas, cobertura de 1,15M instrucciones). Antes: 4,5-5,6 FPS (2026-11-30). Medición sin manos previa en el barrio: 511M pasos/s contra 151M con el dylib viejo. **Pipelines al estilo NX2Apple en la caché real:** 216 en `pso_user.tsv`, 18 archives con índice, 2.º arranque de prueba con 172 preparados en 0,66 s y 0 en frío.
