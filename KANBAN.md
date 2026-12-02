@@ -23,15 +23,14 @@
 ## In progress
 
 - [ ] **Teclado en modo Comprar/Construir (2026-12-01):** delete del Mac no vende el objeto levantado (el juego pide "Supr"), Cmd+Z y rehacer no hacen nada. Agente en rama `teclado-atajos` (macky-core + sims2-mac): causa, arreglo y tabla completa de atajos Windows → Mac.
-- [ ] **Guardar es lento (confirmado en uso 2026-12-01):** ~61k `SetEndOfFile`/`SetFilePointer` con syscalls de más en nuestros shims (`knowledge/exe/findings-neighborhood-crash-and-save-io.md`); medir con `MACKY_PROFILE=1` y aplicar los cambios sugeridos.
-- [ ] **Auditoría Ghidra vs lo ya arreglado (2026-12-01):** agente comparando hallazgos, commits, imports Win32 y métodos COM/D3D9 sin implementar; informe en el scratchpad de la sesión.
-- [ ] **Cobertura barata (rama `cobertura-barata`, macky-core `ebb483b`, 45/45 ctest):** grabar cobertura bajó de 36 a 58 M pasos/s con código nuevo (sin grabar ~86); falta mezclar en integ-s2e junto con los retratos/silo del compañero (`e8ea132`) y el diálogo de salir con el botón rojo (`cerrar-ventana`) y validar en una corrida.
+- [ ] **Guardar es lento (confirmado en uso 2026-12-01):** ~61k `SetEndOfFile`/`SetFilePointer` con syscalls de más en nuestros shims (`knowledge/exe/findings-neighborhood-crash-and-save-io.md`); medir con `MACKY_PROFILE=1` y aplicar los cambios sugeridos. Agente en rama `shims-lote-s2`.
+- [ ] **Shims riesgosos de la auditoría Ghidra (2026-12-01):** `MapViewOfFile` devuelve ceros en vez del archivo, `ClientToScreen` sin origen de ventana, `GetCursorPos` fijo, `GetVolumeInformationA` sin llenar. Agente en rama `shims-lote-s2` (junto con el guardado lento).
+- [ ] **Validación de integ-s2e (2026-12-01):** ya mezclados retratos/Sims rojos (`cbf0feb`, `e8ea132`), silo/granero (`2f2a6d2`), botón rojo con el diálogo del juego (`cerrar-ventana`) y cobertura barata (`ebb483b`); falta la corrida de confirmación.
 - [ ] **Crash al levantar objeto en modo Comprar (`0x4f0335`):** no se reprodujo con la traza ni en uso (2026-12-01); se reabre si vuelve en el solar comunitario donde salió (`knowledge/exe/findings-placement-marker-crash.md`).
 - [ ] **Sims rojos en postura en T, ahora solo en ALGUNOS retratos de familia (2026-12-01):** con los lotes D3D9 de `macky-core` una parte ya se ve bien; en Riverblossom Hills siguen rojas 5 de 11 familias. 0 shaders sin traducir; no es traducción. Lo lleva la sesión de `macky-core` (D3D9).
 - [ ] **Objetos de barrio sin textura (Riverblossom Hills):** un rectángulo blanco plano (cartel), un silo negro y un granero con techo azul. Textura/material faltante o formato mal convertido; zona D3D9 de `macky-core`.
 - [ ] **Idioma del juego en español sin verificar:** el mapeo y el registro (`Language`/`Locale` `es_ES`, LCID) están; falta abrir con `idioma.cfg` = `es` y confirmar que el juego carga `Res/Locale/Spanish`. Tu macOS tiene `en-US` primero, por eso arrancó en inglés (correcto según la regla).
-- [ ] **Envío de la caché compartida sin confirmar en el bucket:** la app reportó `enviados=1 en_cola=5` (delta inicial de 295 pipelines, 600k direcciones y 60k aristas en 6 tandas), pero `wrangler r2 bucket info` daba 0 objetos justo después; revisar cuando se actualice el conteo o en el Worker.
-- [ ] **`IDirect3DSurface9::GetContainer` (slot 11) devuelve `0x8876086c` (INVALIDCALL) dentro de una casa** (38 veces en una sesión): revisar contra Wine qué devuelve para superficies de texturas/RT.
+- [ ] **Cola de la caché compartida atascada:** cada salida termina con `enviados=2 en_cola=6` (6 JSON que no se van). Agente en rama `cache-cola`.
 - [ ] **Probar en la app cuando la velocidad lo permita:**
   - Retratos de familia con `ProcessVertices` + vertex shader (antes: Sims rojos en postura en T).
   - Cursor dinámico (handle por `IDC_*`, `.ani` animado): el puntero cambia a mano/reloj.
@@ -41,6 +40,7 @@
 
 ## Done
 
+- [x] 2026-12-01: **`GetContainer`** devuelve `E_NOINTERFACE` como en Windows (`f069735`, visto en el log). **Regresión de velocidad D3D9** (8192 constantes, `b054fa8`) revertida en `92f5452` + `a8631f2`. **Auditoría Ghidra:** las 381 importaciones tienen shim; los riesgos están en los stubs que no hacen nada.
 - [x] 2026-12-01: **Video de intro del barrio ya no se repite** al entrar a cada barrio (verificado en uso). **Crash al abrir un segundo barrio (`0xef0969`)** no ha vuelto a salir desde 2026-11-30; se reabre si aparece.
 - [x] 2026-12-01: **Teclado fiel a Windows** (`GetLocaleInfoA` con página ANSI 1252; antes el texto nunca llegaba a la UI): se escribe el apellido en CAS con mayúsculas y minúsculas. **Caché compartida** (`macky-cache` en la cuenta `mackygames` de Cloudflare, consentimiento sin preselección, envío al salir con cola) y **semillas firmadas** (clave en `~/Library/Application Support/MackyGames/keys/`). **Localización** en los 22 idiomas del juego (macOS mapeado; selector si no coincide; Ayuda → Idioma…). **Menú de exportación** de datos (Ayuda → Enviar datos de rendimiento…, sin probar en pantalla). **Dylib v4** (35.486 entradas, cobertura de 1,54M): 854M pasos/s de promedio y 0,8 % en el intérprete. **Cajas azules del barrio:** no son bug; son los marcadores `fxCube` que el juego muestra solo con el catálogo de Decoraciones abierto (modo 5, `0x61b5f8`).
 
