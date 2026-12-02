@@ -1,6 +1,6 @@
 # sims2-mac — Plan de Arquitectura
 
-Port nativo de *The Sims 2* (juego base, todas las expansiones y packs de accesorios, más *Historias de la Vida*) para Apple Silicon sobre Metal.
+Port nativo de *The Sims 2* (juego base, todas las expansiones y packs de accesorios) para Apple Silicon sobre Metal.
 
 ---
 
@@ -16,7 +16,7 @@ Superar definitivamente las limitaciones de la antigua versión de Aspyr para Ma
 2. **Estructura de Expansiones Acumulativa:**
    * En *The Sims 2*, cada expansión corre sobre el ejecutable de la última expansión instalada (`Sims2EP9.exe` para Mansiones y Jardines). El pipeline se enfoca en ese ejecutable maestro mientras lee los activos `.package` de todas las carpetas anteriores.
 3. **The Sims: Historias de la Vida (Life Stories):**
-   * Es un ejecutable independiente optimizado para portátiles; se empaquetará como una variante secundaria dentro del mismo repositorio.
+   * Es un ejecutable independiente optimizado para portátiles y vive en su propio repo, [`simslifestories-mac`](../simslifestories-mac/). Lo que necesite de `macky-core` lo reusa desde ahí; no se copia código entre repos.
 
 ---
 
