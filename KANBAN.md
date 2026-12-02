@@ -22,7 +22,7 @@
 
 ## In progress
 
-- [ ] **Todas las funciones de Windows fieles (2026-12-02):** inventario de las 381 importaciones y las interfaces COM (fiel / parcial / stub, si el juego la llama según la cobertura, prioridad) y luego arreglo por lotes agrupados por archivo fuente, en paralelo.
+- [ ] **Todas las funciones de Windows fieles (2026-12-02):** inventario listo en `docs/inventario-shims.md` (381 importaciones: 146 fieles, 94 parciales, 141 vacías; 18 de prioridad A). Primer grupo propuesto, sin lanzar: K1 + L2 (hilos, archivos y fechas), L1 (idioma), W (ventana y ratón) y U1 (ajustes del sistema). Después: S, K2/K3, U2, M y D.
 - [ ] **Teclado en modo Comprar/Construir (2026-12-01):** delete del Mac no vende el objeto levantado (el juego pide "Supr"), Cmd+Z y rehacer no hacen nada. Agente en rama `teclado-atajos` (macky-core + sims2-mac): causa, arreglo y tabla completa de atajos Windows → Mac.
 - [ ] **Guardar es lento (arreglado en integ-s2e, falta verlo en uso):** índice por carpeta en `ResolvePath` y `SetFilePointer`/`SetEndOfFile` sin syscalls de más. Banco: crear 10.000 archivos 19 s → 0,5 s; secuencia de guardado 19,3 s → 0,65 s (macky-core `shims-lote-s2` `9a77f66`, 43/43 ctest).
 - [ ] **Shims riesgosos de la auditoría Ghidra (en integ-s2e, falta validar):** `MapViewOfFile` con el archivo real y write-back, `GetCursorPos`/`ClientToScreen`/`ScreenToClient` con el origen de la ventana, `GetVolumeInformationA/W` completos (macky-core `shims-lote-s2` `553e293`, 43/43 ctest).
