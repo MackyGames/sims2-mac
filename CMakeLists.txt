@@ -12,6 +12,7 @@ add_library(sims2_data STATIC
     src/dbpf.cpp
     src/language.cpp
     src/shader_prep.cpp
+    src/sources.cpp
 )
 
 target_include_directories(sims2_data
@@ -131,7 +132,18 @@ target_link_libraries(test_language
 target_compile_definitions(test_language PRIVATE SIMS2_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME sims2_language COMMAND test_language)
 
+# Sources of the user's copy (Steam / EA App / disc): detection + bounded SteamStub boot without a window.
+add_executable(test_steam_boot
+    tests/test_steam_boot.cpp
+)
+target_link_libraries(test_steam_boot
+    PRIVATE
+        sims2_data
+)
+add_test(NAME sims2_steam_boot COMMAND test_steam_boot)
+set_tests_properties(sims2_steam_boot PROPERTIES SKIP_RETURN_CODE 77)
+
 # Tests rely on assert(); keep it active even in Release (see macky-core/CMakeLists.txt).
-foreach(sims2_test test_dbpf test_shader_prep test_language)
+foreach(sims2_test test_dbpf test_shader_prep test_language test_steam_boot)
     target_compile_options(${sims2_test} PRIVATE -UNDEBUG)
 endforeach()
