@@ -479,6 +479,8 @@ void RegSetDword(macky::HKEY hk, const char* name, macky::DWORD value) {
 void EnableSims2HkcuPersistence(const std::string& home) {
     macky::Win32Registry::Instance().EnableHkcuPersistence(
         home + "/Library/Application Support/MackyGames/TheSims2/registry_hkcu.json");
+    // Guest writes are written through already; this covers any exit path that runs atexit.
+    std::atexit([] { macky::Win32Registry::Instance().FlushHkcu(); });
 }
 
 void SeedSims2Registry(const std::string& game_root, bool is_uc, const sims2::RegistryLanguage& lang) {
@@ -1021,6 +1023,7 @@ int main(int argc, char** argv) {
             while (SDL_PollEvent(&event)) {
                 auto* ex = active_exec.load(std::memory_order_acquire);
                 if (event.type == SDL_QUIT) {
+                    macky::Win32Registry::Instance().FlushHkcu();
                     if (ex) ex->RequestStop();
                     break;
                 } else if (ex && (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)) {
@@ -1208,6 +1211,7 @@ int main(int argc, char** argv) {
             if (event.type == SDL_QUIT ||
                 (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)) {
                 running = false;
+                macky::Win32Registry::Instance().FlushHkcu();
                 if (event.type == SDL_QUIT) user_quit = true;
             }
         }
