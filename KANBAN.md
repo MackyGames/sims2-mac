@@ -22,7 +22,7 @@
 
 ## In progress
 
-- [ ] **El botón rojo cerró sin preguntar si guardar (Esteban, 2026-12-02):** `CloseRequestPolicy` fuerza el cierre al PRIMER clic si el juego lleva más de 2,5 s sin leer mensajes (iba a 0,6 cuadros por segundo); nunca se le mandó `WM_CLOSE`. Arreglo: el primer clic siempre pide al juego y nada se fuerza sin confirmar. Agente en rama `cerrar-sin-perder`.
+- [ ] **El botón rojo cerró sin preguntar si guardar (Esteban, 2026-12-02):** `CloseRequestPolicy` fuerza el cierre al PRIMER clic si el juego lleva más de 2,5 s sin leer mensajes (iba a 0,6 cuadros por segundo); nunca se le mandó `WM_CLOSE`. Arreglo: el primer clic siempre pide al juego y nada se fuerza sin confirmar. Rama `cerrar-sin-perder` (macky-core `6d9fdfc`, sims2-mac `0f8a561`): hecho, pero devuelto al agente para que nuestro aviso no salga mientras el juego responde ni tape el suyo.
 - [ ] **Caché compartida al salir:** esta corrida dejó `enviados=0 en_cola=6 motivo=presupuesto`; los 6 salen al próximo arranque. Revisar por qué se gastó el presupuesto antes del primer envío.
 - [ ] **Cargar una familia y pasar de Comprar a Vivir tardan mucho (Esteban, 2026-12-02):** 23-180M pasos/s en esos tramos y hasta 36 % en el intérprete (código sin versión ARM64). Candidato: regenerar el dylib con la cobertura nueva.
 - [ ] **Lentitud (2026-12-02): causa probable, falta medirla.** La build de prueba (`.worktrees/preparar/.../build`, desde el 12-01 20:13) se compiló sin optimizar (`CMAKE_BUILD_TYPE` vacío); la rápida (`7c26942`) era Release. La comparación que culpaba a D3D9 no vale. Arreglo: Release por defecto (`1b4f8aa`) y build nueva en `build-release`. Siguiente: medir el barrio quieto 60 s con ella.
