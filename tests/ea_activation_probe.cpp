@@ -74,6 +74,25 @@ int main(int argc, char** argv) {
             return true;
         });
     };
+    // The unlicensed block the DLL hands to its helper; MACKY_EA_BLOCK=<file> saves it (no account data exists here).
+    static uint32_t s_section = 0, s_size = 0, s_view = 0;
+    if (auto prev = ex.ImportHandlerFor("CreateFileMappingA"))
+        ex.RegisterImportHandler("CreateFileMappingA", [prev](macky::HybridCpuState& c, macky::X86HybridExecutor& e) -> bool {
+            uint32_t size = 0;
+            e.ReadGuestU32(c.regs[4] + 16u, size);
+            const bool ok = prev(c, e);
+            s_section = c.regs[0]; s_size = size;
+            std::printf("[ea] seccion 0x%x de %u bytes\n", s_section, s_size);
+            return ok;
+        });
+    if (auto prev = ex.ImportHandlerFor("MapViewOfFile"))
+        ex.RegisterImportHandler("MapViewOfFile", [prev](macky::HybridCpuState& c, macky::X86HybridExecutor& e) -> bool {
+            uint32_t h = 0;
+            e.ReadGuestU32(c.regs[4], h);
+            const bool ok = prev(c, e);
+            if (h == s_section) s_view = c.regs[0];
+            return ok;
+        });
     ex.RegisterImportHandler("CreateProcessW", [](macky::HybridCpuState& c, macky::X86HybridExecutor& e) -> bool {
         uint32_t a[10]{};
         for (auto& v : a) if (!e.Pop32(c, v)) return false;
@@ -83,6 +102,11 @@ int main(int argc, char** argv) {
             if (v.empty()) break;
             std::printf("[ea]   env %s\n", v.substr(0, v.find('=', 1)).c_str());
             p += 2u * static_cast<uint32_t>(v.size() + 1);
+        }
+        if (const char* out = std::getenv("MACKY_EA_BLOCK"); out && s_view && s_size && s_size <= 1u << 20) {
+            std::string bytes(s_size, '\0');
+            if (e.ReadGuestBytes(s_view, bytes.data(), s_size))
+                if (std::FILE* f = std::fopen(out, "wb")) { std::fwrite(bytes.data(), 1, bytes.size(), f); std::fclose(f); }
         }
         macky::SetLastError(2);
         c.regs[0] = 0;
