@@ -969,6 +969,7 @@ int main(int argc, char** argv) {
         // Keyboard: macky::win32kbd maps SDL scancodes (HID usages) to VK/scancode/lParam like
         // Windows and turns SDL text into WM_CHAR in cp1252 (see macky/win32_keyboard.hpp).
         macky::win32kbd::HostKeyboard host_kbd;
+        host_kbd.SetProfile(macky::win32kbd::KeyboardProfile::Sims2Mac()); // same key messages as the Aspyr Mac port
         std::vector<macky::win32kbd::PostedMessage> kbd_out;
         auto sync_lock_toggles = [&](macky::X86HybridExecutor* ex) {
             const SDL_Keymod mods = SDL_GetModState();
