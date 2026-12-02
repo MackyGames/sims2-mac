@@ -22,6 +22,8 @@
 
 ## In progress
 
+- [ ] **El botón rojo cerró sin preguntar si guardar (Esteban, 2026-12-02):** `CloseRequestPolicy` fuerza el cierre al PRIMER clic si el juego lleva más de 2,5 s sin leer mensajes (iba a 0,6 cuadros por segundo); nunca se le mandó `WM_CLOSE`. Arreglo: el primer clic siempre pide al juego y nada se fuerza sin confirmar. Agente en rama `cerrar-sin-perder`.
+- [ ] **Caché compartida al salir:** esta corrida dejó `enviados=0 en_cola=6 motivo=presupuesto`; los 6 salen al próximo arranque. Revisar por qué se gastó el presupuesto antes del primer envío.
 - [ ] **Cargar una familia y pasar de Comprar a Vivir tardan mucho (Esteban, 2026-12-02):** 23-180M pasos/s en esos tramos y hasta 36 % en el intérprete (código sin versión ARM64). Candidato: regenerar el dylib con la cobertura nueva.
 - [ ] **Lentitud (2026-12-02): causa probable, falta medirla.** La build de prueba (`.worktrees/preparar/.../build`, desde el 12-01 20:13) se compiló sin optimizar (`CMAKE_BUILD_TYPE` vacío); la rápida (`7c26942`) era Release. La comparación que culpaba a D3D9 no vale. Arreglo: Release por defecto (`1b4f8aa`) y build nueva en `build-release`. Siguiente: medir el barrio quieto 60 s con ella.
 - [ ] **Todas las funciones de Windows fieles (2026-12-02):** inventario listo en `docs/inventario-shims.md` (381 importaciones: 146 fieles, 94 parciales, 141 vacías; 18 de prioridad A). Primer grupo, sin lanzar (esperaba a `teclado-atajos`, que ya terminó; falta el sí de Esteban): K1 + L2 (hilos, archivos y fechas), L1 (idioma), W (ventana y ratón) y U1 (ajustes del sistema). Después: S, K2/K3, U2, M y D.
