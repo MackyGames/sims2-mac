@@ -51,7 +51,9 @@ namespace fs = std::filesystem;
 namespace {
 
 // shared-cache Worker (Cloudflare account "mackygames"). Override with cache_url= in launch.cfg.
-constexpr const char* kDefaultSharedCacheUrl = "https://macky-cache.mackygames.workers.dev";
+// Off for now (Esteban, 2026-12-02): data is imported by hand until the repos move to GitHub. To turn it on
+// again: "https://macky-cache.mackygames.workers.dev" here, or cache_url= in launch.cfg.
+constexpr const char* kDefaultSharedCacheUrl = "";
 // Ed25519 public key (64 hex) that signs the seed packages (macky_semilla clave-publica).
 constexpr const char* kSeedPublicKeyHex = "82898c3481bd460fc1abd2ff06d8f6a2bd39dc8e52eac821bff8788dd03ea859";
 
