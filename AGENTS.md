@@ -23,6 +23,7 @@ ctest --test-dir build --output-on-failure
 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live.log 2>&1 &
 
 # Regenerar sims2_native.dylib tras capturar nueva cobertura (corriendo con MACKY_COVERAGE=...)
+cmake --build build --target macky_recomp   # los juegos no la compilan por defecto
 build/macky_core/macky_recomp ~/Downloads/rld-s2mg/Sims2EP9.exe \
   --coverage "$HOME/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg" \
   --lift-section .securom \
