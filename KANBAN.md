@@ -22,6 +22,7 @@
 
 ## In progress
 
+- [ ] **Se bloquea un momento al cambiar de modo en el creador de Sims y en la familia (Esteban, 2026-12-02, build optimizada):** en el log hay caídas cortas a 13-15 cuadros/s con poco intérprete (0,1-5 %) y sin pipelines nuevos en disco; la causa no se conoce. Grabando con `sample` mientras cambia de modo.
 - [ ] **Caché compartida al salir:** esta corrida dejó `enviados=0 en_cola=6 motivo=presupuesto`; los 6 salen al próximo arranque. Revisar por qué se gastó el presupuesto antes del primer envío.
 - [ ] **Modo Vivir lento y paso Comprar → Vivir con demora (build optimizada, 2026-12-02):** Vivir marcó 4-5 cuadros/s en t=412-427 s con 12-16 % en el intérprete (en el barrio 0,1-0,5 % y 45-59 cuadros/s); la carga de la familia ya va bien. Causa probable: código sin versión ARM64. Siguiente: al cerrar, regenerar el dylib con la cobertura nueva y medir otra vez.
 - [ ] **Todas las funciones de Windows fieles (2026-12-02):** inventario listo en `docs/inventario-shims.md` (381 importaciones: 146 fieles, 94 parciales, 141 vacías; 18 de prioridad A). Primer grupo, sin lanzar (esperaba a `teclado-atajos`, que ya terminó; falta el sí de Esteban): K1 + L2 (hilos, archivos y fechas), L1 (idioma), W (ventana y ratón) y U1 (ajustes del sistema). Después: S, K2/K3, U2, M y D.
