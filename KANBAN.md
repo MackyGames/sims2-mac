@@ -2,6 +2,11 @@
 
 ## Backlog
 
+- [ ] **Iniciar sesión y bajar el juego desde nuestra app, sin instalar Steam ni EA App (idea de Esteban, 2026-12-02; referentes por estudiar junto con las tarjetas de Steam y EA):**
+  - PlayOnMac no hace eso: instala el Steam de Windows con Wine y el usuario entra ahí.
+  - Steam: [DepotDownloader](https://github.com/SteamRE/DepotDownloader) baja juegos con la cuenta del usuario, sin el cliente. [Mist](https://github.com/98przem/mist) (MIT) lo usa en Mac con inicio por QR. Ojo: Mist usa `gbe_fork`, que reemplaza la API de Steam; eso no nos sirve porque queremos validar la licencia de verdad. Bajar no es validar: el `steamclient.dll` sigue pendiente.
+  - EA: [Maxima](https://github.com/ArmchairDevelopers/Maxima) (GPL-3.0) busca reemplazar la EA App: sesión, descargas y licencias. Mac en desarrollo, calidad muy temprana, y no dice si cubre la activación `.ooa` de Sims 2. Por la GPL no se copia su código; si sirve, se evalúa como programa aparte o como referencia de comportamiento.
+  - Antes de construir: leer las condiciones de Valve y EA sobre programas de terceros (Mist advierte que puede no cumplirlas), y guardar la sesión en el Llavero, nunca la contraseña.
 - [ ] **Revisar The Sims 2 de Steam (Legacy Collection, appid 3314070) (Esteban, 2026-12-02; después de que el exe rld-s2mg funcione completo):**
   - Dónde está: `/Volumes/Teban SSD/SteamLibrary/steamapps/common/The Sims 2 Legacy Collection` (corre con NotProton; sirve para comparar velocidad).
   - Qué hay: ramas `fuentes-juego` (detecta la copia) y `steam-cliente` (carga `steam_api.dll` y llega hasta el boleto de propiedad). Protección SteamStub (`.bind`). El arranque interpreta ~70 s de esa protección; ya se aprobó traducir localmente el código que Steam descifra, con la validación de licencia en cada arranque.
