@@ -1,5 +1,6 @@
 #include <SDL2/SDL.h>
 
+#include "macky/close_request.hpp"
 #include "macky/d3d9.hpp"
 #include "macky/dev_console.hpp"
 #include "macky/diag_export.hpp"
@@ -1043,8 +1044,55 @@ int main(int argc, char** argv) {
         }
         size_t next_autoclick = 0;
 
+        // Closing (red button, Cmd+Q, app menu "Salir": SDL reports all three as SDL_QUIT). The game decides, as on
+        // Windows: we post WM_CLOSE (0x10) to its window; its wndproc (0x6973d0 -> 0x696350) raises CanvasCloseEvent and
+        // the game's own quit dialog answers; with no listener it hides the window and quits by itself. We only force
+        // the stop on a second request within 3 s, an unresponsive guest, or SIGTERM/SIGINT; always flushing first.
+        macky::InstallTerminationSignals();
+        macky::CloseRequestPolicy close_policy;
+        const auto close_t0 = std::chrono::steady_clock::now();
+        auto now_ms = [&]() {
+            return static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - close_t0).count());
+        };
+        bool force_pending = false;           // stop wanted but the executor does not exist yet
+        uint64_t force_deadline_ms = 0;       // after this, a stop the guest never honors ends the process
+        auto force_quit = [&](const char* why) {
+            std::cerr << "[TheSims2] cierre forzado: " << why << "\n";
+            macky::Win32Registry::Instance().FlushHkcu();
+            user_quit = true;
+            force_pending = true;
+            force_deadline_ms = now_ms() + 15000;
+        };
+        auto handle_close_action = [&](macky::CloseRequestPolicy::Action a, macky::X86HybridExecutor* ex, const char* why) {
+            if (a == macky::CloseRequestPolicy::Action::ForceQuit) {
+                force_quit(why);
+            } else if (a == macky::CloseRequestPolicy::Action::PostClose && ex) {
+                std::cerr << "[TheSims2] cierre pedido: WM_CLOSE al juego\n";
+                ex->PostHostWindowEvent(macky::kWmClose, 0u, 0u);
+            }
+        };
+
         while (!hybrid_done.load()) {
             cursor.Update();
+            {
+                auto* cex = active_exec.load(std::memory_order_acquire);
+                const uint64_t pump = cex ? cex->MessagePumpCount() : 0;
+                if (macky::TerminationRequested()) {
+                    handle_close_action(close_policy.OnSignal(), cex, "senal del sistema");
+                } else {
+                    handle_close_action(close_policy.Tick(now_ms(), pump), cex, "el juego no responde al cierre");
+                }
+                if (force_pending && cex) {
+                    cex->RequestStop();
+                    force_pending = false;
+                }
+                if (force_deadline_ms != 0 && now_ms() > force_deadline_ms) {
+                    std::cerr << "[TheSims2] el emulador no se detuvo en 15 s, salida inmediata\n";
+                    macky::Win32Registry::Instance().FlushHkcu();
+                    std::_Exit(0);
+                }
+            }
             if (next_autoclick < autoclicks.size()) {
                 if (auto* ex = active_exec.load(std::memory_order_acquire)) {
                     const AutoClick& c = autoclicks[next_autoclick];
@@ -1062,8 +1110,10 @@ int main(int argc, char** argv) {
             while (SDL_PollEvent(&event)) {
                 auto* ex = active_exec.load(std::memory_order_acquire);
                 if (event.type == SDL_QUIT) {
-                    macky::Win32Registry::Instance().FlushHkcu();
-                    if (ex) ex->RequestStop();
+                    // No executor yet (still loading) or nothing to answer: nothing for the game to decide.
+                    const auto act = ex ? close_policy.OnCloseRequest(now_ms(), ex->MessagePumpCount())
+                                        : close_policy.OnSignal();
+                    handle_close_action(act, ex, ex ? "segundo pedido de cierre o juego sin responder" : "cierre durante la carga");
                     break;
                 } else if (ex && (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)) {
                     kbd_out.clear();
@@ -1242,9 +1292,14 @@ int main(int argc, char** argv) {
 
     // The status screen stays only to show an error. Quitting from the game's menu closes the app,
     // as on Windows, and so does a --max-steps measurement run.
-    bool running = !(hybrid_clean_exit || max_steps_override > 0);
+    bool running = !(hybrid_clean_exit || max_steps_override > 0 || user_quit);
     int frames = 0;
     while (running) {
+        if (macky::TerminationRequested()) { // SIGTERM/SIGINT: flush and close
+            running = false;
+            user_quit = true;
+            macky::Win32Registry::Instance().FlushHkcu();
+        }
         SDL_Event event{};
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_QUIT ||
