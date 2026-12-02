@@ -29,14 +29,14 @@
 - [ ] **Shims riesgosos de la auditoría Ghidra (en integ-s2e, falta validar):** `MapViewOfFile` con el archivo real y write-back, `GetCursorPos`/`ClientToScreen`/`ScreenToClient` con el origen de la ventana, `GetVolumeInformationA/W` completos (macky-core `shims-lote-s2` `553e293`, 43/43 ctest).
 - [ ] **Validación de integ-s2e (corrida abierta 2026-12-02, carpeta de partidas nueva):** macky-core `c533a09` + sims2-mac `270f94d`. Trae retratos (`cbf0feb`), silo/granero (`2f2a6d2`), botón rojo, cobertura barata, cola de la caché, shims y guardado (`shims-lote-s2`) y teclado (`teclado-atajos`). Medir velocidad con reloj de pared y sin trazas pesadas.
 - [ ] **Crash al levantar objeto en modo Comprar (`0x4f0335`):** no se reprodujo con la traza ni en uso (2026-12-01); se reabre si vuelve en el solar comunitario donde salió (`knowledge/exe/findings-placement-marker-crash.md`).
-- [ ] **Sims rojos en postura en T (arreglo `cbf0feb` visto en uso 2026-12-02):** la ficha de Lápida (Vista Gentil) sale bien; log con `ProcessVertices: vs_3_0 -> output decl` y 0 fallos de `slot85`. Falta mirar las demás familias (antes 5 de 11 en Riverblossom Hills).
+- [ ] **Sims rojos en postura en T (arreglo `cbf0feb` visto en uso 2026-12-02):** la ficha de Lápida (Vista Gentil) sale bien; log con `ProcessVertices: vs_3_0 -> output decl` y 0 fallos de `slot85`. También las 12 familias del panel de Vista Gentil. Falta Colinas del Río Flor (antes 5 de 11 rojas).
 - [ ] **Objetos de barrio sin textura (Riverblossom Hills):** un rectángulo blanco plano (cartel), un silo negro y un granero con techo azul. Textura/material faltante o formato mal convertido; zona D3D9 de `macky-core`.
 - [ ] **Idioma del juego en español sin verificar:** el mapeo y el registro (`Language`/`Locale` `es_ES`, LCID) están; falta abrir con `idioma.cfg` = `es` y confirmar que el juego carga `Res/Locale/Spanish`. Tu macOS tiene `en-US` primero, por eso arrancó en inglés (correcto según la regla).
 - [ ] **Cola de la caché compartida atascada (arreglada en integ-s2e, falta verla en uso):** el presupuesto de 3 s al salir solo alcanzaba para 2 envíos de ~1,2 s (TLS nuevo cada vez). Ahora una sesión con keep-alive (~0,2 s por envío), la cola también se vacía al arrancar en segundo plano y se registra el motivo si queda algo (macky-core `cache-cola` `4022351`).
 - [ ] **Probar en la app cuando la velocidad lo permita:**
   - Retratos de familia con `ProcessVertices` + vertex shader (antes: Sims rojos en postura en T).
   - Cursor dinámico (handle por `IDC_*`, `.ani` animado): el puntero cambia a mano/reloj.
-  - Plumbobs sobre casas habitadas (hoy abren un hueco que muestra el fondo; lo ataca el lote B de copias D3D9 en GPU de `macky-core`) y hover blanco con X roja en botones (solo Metal 4).
+  - Plumbobs sobre casas habitadas: **ya salen bien** en Vista Gentil (captura 2026-12-02). Queda confirmar el hover blanco con X roja en botones (solo Metal 4).
   - Entrar a una casa (lote 3D), Crear un Sim (CAS) y guardar/cargar partida.
 - [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente con el mapa de cobertura del bundle para generar `sims2_native.dylib` + `MTLBinaryArchive` en `~/Library/Application Support/MackyGames/TheSims2/`
 
