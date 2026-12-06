@@ -41,6 +41,8 @@
 
 ## In progress
 
+- [ ] **Presentación directa por Metal (2026-12-06):** hoy el juego se ve a 30 cuadros por segundo como máximo, porque `SetPresentFrameCallback` lee cada cuadro a la CPU (cada 33 ms, unos 6 MB) y la app lo vuelve a subir para dibujarlo. macky-core main `74517ca` (presentar sin bloquear el hilo del juego; ya mezclado en `integ-s2e` `f087a63`, 52/52) ya presenta en la GPU si recibe la CAMetalLayer (`SetPresentMetalLayer`). Agente en rama `present-directo` (los dos repos) conectando la capa de SDL; la pantalla de carga se dibuja hasta el primer Present del juego. Sin tocar `PresentToLayer` ni `metal_backend.mm`, que son de la sesión de video.
+
 - [ ] **Preparación de shaders con `macky::prep` (pedido de la sesión de video, 2026-12-06):** hecho en `sims2-prep` y mezclado en `integ-s2e` (sims2-mac `f2b7b7d`, 57/57). sims2 solo extrae los bloques `shaderSource` (los de plantilla y los fragmentos HLSL se saltan como antes) y `PrepareD3D9` hace el resto; macky-core sin cambios. El primer arranque retraduce todo a `shader_cache/msl/<id del traductor>/`; los `s2_*.metal` viejos de `shader_cache/` quedan sin uso (borrarlos solo con el OK de Esteban). Falta verlo en la corrida.
 - [ ] **Medir `MACKY_PSO_ASYNC=1` en Sims 2 (pedido de la sesión de video):** draws aplazados y tirones, con y sin la variable, en la misma escena quieta y en Release; va en la corrida de medición de los lotes D3D9. Necesita permiso de Esteban. Ojo: el primer arranque con `integ-s2e` recompila los pipelines porque cambió la identidad del traductor; ese arranque no sirve para comparar.
 
