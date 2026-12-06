@@ -956,10 +956,10 @@ int main(int argc, char** argv) {
                                  ev.wparam, ev.lparam);
                 });
                 if (presenter.Attach(exec)) {
-                    // SetPresentSourceRect (macky-core main, not merged yet) will crop the engine's 10 px margin
-                    // (right and bottom, clear colour 0x404080) so the client area fills the window:
-                    //   const GameContent gc = GameContentSize(kWidth, kHeight, kWidth, kHeight);
-                    //   exec.SetPresentSourceRect(0, 0, gc.w, gc.h);
+                    // Crop the engine's 10 px work-area margin (right and bottom, clear colour 0x404080, see
+                    // GameContentSize / 0x696235) so the client area fills the window.
+                    const GameContent gc = GameContentSize(kWidth, kHeight, kWidth, kHeight);
+                    exec.SetPresentSourceRect(0, 0, static_cast<int32_t>(gc.w), static_cast<int32_t>(gc.h));
                 } else {
                     exec.SetPresentFrameCallback([&](uint32_t w, uint32_t h, const uint32_t* bgra) {
                         {
