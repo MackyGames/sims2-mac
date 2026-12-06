@@ -1,6 +1,7 @@
 // The Sims 2 boot screen (macky::boot_screen::Render with sims2::MakeBootStyle) must be pixel-identical
 // to the renderer sims2-mac had before moving to the core (tests/reference). Also writes side-by-side
-// PNGs (old | new) to docs/capturas/pantalla-carga/ for a visual check.
+// PNGs (old | new) to the folder given as argv[1] for a visual check (ctest passes none: it writes nothing),
+// e.g. test_boot_screen_sims2 docs/capturas/pantalla-carga (that folder is git-ignored).
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
@@ -34,9 +35,13 @@ void WritePng(const std::string& path, const std::vector<uint32_t>& px, uint32_t
     CGImageRef img = CGBitmapContextCreateImage(ctx);
     NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
     CGImageDestinationRef dst = CGImageDestinationCreateWithURL((__bridge CFURLRef)url, (__bridge CFStringRef)UTTypePNG.identifier, 1, nullptr);
-    CGImageDestinationAddImage(dst, img, nullptr);
-    CGImageDestinationFinalize(dst);
-    CFRelease(dst);
+    if (dst) {
+        CGImageDestinationAddImage(dst, img, nullptr);
+        if (!CGImageDestinationFinalize(dst)) std::fprintf(stderr, "could not write %s\n", path.c_str());
+        CFRelease(dst);
+    } else {
+        std::fprintf(stderr, "could not create %s\n", path.c_str());
+    }
     CGImageRelease(img);
     CGContextRelease(ctx);
     CGColorSpaceRelease(cs);
@@ -45,7 +50,7 @@ void WritePng(const std::string& path, const std::vector<uint32_t>& px, uint32_t
 } // namespace
 
 int main(int argc, char** argv) {
-    const std::string out_dir = argc > 1 ? argv[1] : std::string(SIMS2_SOURCE_DIR) + "/docs/capturas/pantalla-carga";
+    const std::string out_dir = argc > 1 ? argv[1] : std::string();
     const std::string long_path = "/Users/someone/Library/Application Support/MackyGames/TheSims2/shader_cache/very/long/folder/name/that/does/not/fit/Materials.package";
     const std::vector<Case> cases = {
         {"p000_pulso0_1x", 0.0f, 0.0f, "", 1.0f},
@@ -89,7 +94,7 @@ int main(int argc, char** argv) {
             }
         }
         {
-            WritePng(out_dir + "/" + c.name + "_viejo-izq_nuevo-der.png", both, w * 2, h);
+            if (!out_dir.empty()) WritePng(out_dir + "/" + c.name + "_viejo-izq_nuevo-der.png", both, w * 2, h);
         }
     }
     assert(failures == 0);

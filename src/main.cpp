@@ -1184,6 +1184,10 @@ int main(int argc, char** argv) {
                         sync_lock_toggles(ex);
                     }
                     ex->PostHostWindowEvent(0x001Cu, gained ? 1u : 0u, 0u);
+                } else if (ex && event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_LEAVE) {
+                    // The pointer left the window: the TrackMouseEvent shim turns this into the WM_MOUSELEAVE
+                    // the game asked for (0x694fbe), once per request (see x86_shims_win32_wnd.hpp).
+                    ex->PostHostWindowEvent(0x02A3u, 0u, 0u);
                 } else if (ex && (event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEBUTTONDOWN ||
                                   event.type == SDL_MOUSEBUTTONUP || event.type == SDL_MOUSEWHEEL)) {
                     // Game client coordinates: the part of the frame the game's window covers.
