@@ -12,7 +12,7 @@
 #include "macky/pe_loader.hpp"
 #include "macky/win32_keyboard.hpp"
 #include "macky/win32_system.hpp"
-#include "macky/window_layer.hpp"
+#include "macky/direct_present.hpp"
 #include "macky/win32_vfs.hpp"
 #include "macky/x86_hybrid.hpp"
 #include "sims2/delete_key.hpp"
@@ -878,16 +878,11 @@ int main(int argc, char** argv) {
     if (!exe_path.empty()) {
         std::atomic<bool> hybrid_done{false};
         std::mutex frame_mutex;
-        // Presentation. Normal play: the game presents its back buffer straight to the window's CAMetalLayer
-        // on the GPU (X86HybridExecutor::SetPresentMetalLayer); the host draws only the loading screen and stops
-        // for good at the game's first drawn frame. MACKY_PRESENT_CPU=1 (debugging) or no layer found: the old
-        // path, the frame read back to the CPU by SetPresentFrameCallback and redrawn by the host device.
-        void* game_layer = nullptr;
-        {
-            const char* cpu = std::getenv("MACKY_PRESENT_CPU");
-            if (!(cpu && *cpu && std::strcmp(cpu, "0") != 0)) game_layer = macky::FindWindowMetalLayer(window);
-        }
-        const bool direct_present = game_layer != nullptr;
+        // Presentation (macky::present::DirectPresent): normal play presents the game's back buffer straight to
+        // the window's CAMetalLayer on the GPU and the host draws only the loading screen; MACKY_PRESENT_CPU=1
+        // or no layer: the frame is read back to the CPU by SetPresentFrameCallback and redrawn by the host.
+        macky::present::DirectPresent presenter(window);
+        const bool direct_present = presenter.Direct();
         std::cout << "[TheSims2] presentacion: " << (direct_present ? "directa en la CAMetalLayer (GPU)" : "copia a CPU (MACKY_PRESENT_CPU)") << "\n";
         // CPU path only.
         std::vector<uint32_t> live_pixels;
@@ -973,10 +968,7 @@ int main(int argc, char** argv) {
                     filter.Apply([&e](uint32_t va, uint32_t& out) { return e.ReadGuestU32(va, out); }, ev.message,
                                  ev.wparam, ev.lparam);
                 });
-                if (direct_present) {
-                    exec.SetPresentMetalLayer(game_layer);
-                    exec.SetPresentHoldUntilDrawn(true); // the loading screen stays until the first frame with draws
-                } else {
+                if (!presenter.Attach(exec)) {
                     exec.SetPresentFrameCallback([&](uint32_t w, uint32_t h, const uint32_t* bgra) {
                         {
                             std::lock_guard<std::mutex> lock(frame_mutex);
@@ -1062,7 +1054,6 @@ int main(int argc, char** argv) {
         // frames read back every 33 ms, about every second Present at 60 Hz: 3, 12, 25 there are 6, 24, 50 here).
         constexpr uint64_t kSkipIntroAt[3] = {6, 24, 50};
         size_t next_skip = 0;
-        bool game_on_screen = false; // direct path: the game's first drawn frame has been presented
         bool left_is_right = false; // current left-button press is a Ctrl+click standing in for the right button
         float wheel_accum = 0.0f;   // fractional WHEEL_DELTA units not yet sent
         const auto worker_start = std::chrono::steady_clock::now();
@@ -1225,9 +1216,8 @@ int main(int argc, char** argv) {
                     uint32_t fw = game_tex_w ? game_tex_w : 800u;
                     uint32_t fh = game_tex_h ? game_tex_h : 600u;
                     if (direct_present) {
-                        const auto pc = ex->PresentCountersNow();
-                        fw = pc.width ? pc.width : kWidth; // before the first Present the game's desktop is the window
-                        fh = pc.height ? pc.height : kHeight;
+                        fw = presenter.FrameWidth() ? presenter.FrameWidth() : kWidth; // before the first Present the game's desktop is the window
+                        fh = presenter.FrameHeight() ? presenter.FrameHeight() : kHeight;
                     }
                     const GameContent gc = GameContentSize(fw, fh, kWidth, kHeight);
                     const uint32_t gw = gc.w;
@@ -1238,11 +1228,9 @@ int main(int argc, char** argv) {
                     SDL_GetWindowSize(window, &win_w, &win_h);
                     // Direct path: the GPU stretches the whole back buffer over the whole drawable, so the
                     // viewport is the window and a point maps by the full back buffer size (not the client area).
-                    const Viewport vp = direct_present && game_on_screen
-                                            ? Viewport{0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h)}
-                                            : GameViewport(static_cast<float>(win_w), static_cast<float>(win_h), gc, fw, fh);
-                    const uint32_t map_w = direct_present && game_on_screen ? fw : gw;
-                    const uint32_t map_h = direct_present && game_on_screen ? fh : gh;
+                    const bool direct_live = direct_present && presenter.GameOnScreen();
+                    const Viewport vp = direct_live ? Viewport{0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h)}
+                                                    : GameViewport(static_cast<float>(win_w), static_cast<float>(win_h), gc, fw, fh);
                     float mx = 0.0f, my = 0.0f;
                     if (event.type == SDL_MOUSEMOTION) {
                         mx = static_cast<float>(event.motion.x);
@@ -1258,8 +1246,11 @@ int main(int argc, char** argv) {
                     if (!inside && (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEWHEEL)) {
                         continue; // clicks and scrolls on the black bars don't reach the game
                     }
-                    const uint32_t gx = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((mx - vp.x) * map_w / vp.w), 0, static_cast<int>(gw - 1)));
-                    const uint32_t gy = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((my - vp.y) * map_h / vp.h), 0, static_cast<int>(gh - 1)));
+                    uint32_t gx = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((mx - vp.x) * gw / vp.w), 0, static_cast<int>(gw - 1)));
+                    uint32_t gy = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((my - vp.y) * gh / vp.h), 0, static_cast<int>(gh - 1)));
+                    if (direct_live) {
+                        macky::present::MapWindowPointToGame(mx, my, static_cast<float>(win_w), static_cast<float>(win_h), fw, fh, gw, gh, gx, gy);
+                    }
                     const uint32_t lp = (gy << 16) | (gx & 0xFFFFu);
                     const uint32_t held = SDL_GetMouseState(nullptr, nullptr);
                     if (event.type == SDL_MOUSEMOTION) {
@@ -1305,10 +1296,9 @@ int main(int argc, char** argv) {
 
             if (direct_present) {
                 if (auto* ex = active_exec.load(std::memory_order_acquire)) {
-                    const uint64_t drawn = ex->PresentCountersNow().drawn_presents;
                     // From the first drawn frame the game owns the layer: the host never presents there again.
-                    if (drawn > 0) game_on_screen = true;
-                    if (skip_intro && next_skip < 3 && drawn >= kSkipIntroAt[next_skip]) {
+                    presenter.Update(ex);
+                    if (skip_intro && next_skip < 3 && presenter.DrawnPresents() >= kSkipIntroAt[next_skip]) {
                         ex->PostHostWindowEvent(0x0100u, 0x20u, 0x00390001u); // WM_KEYDOWN VK_SPACE
                         ex->PostHostWindowEvent(0x0101u, 0x20u, 0xC0390001u); // WM_KEYUP VK_SPACE
                         ++next_skip;
@@ -1342,7 +1332,7 @@ int main(int argc, char** argv) {
                 }
             }
 
-            if (direct_present && game_on_screen) {
+            if (direct_present && presenter.GameOnScreen()) {
                 // Nothing to draw: the game presents on its own thread.
             } else if (game_tex) {
                 // Back buffer is kPxWidth x kPxHeight pixels; keep the aspect ratio of the game's
