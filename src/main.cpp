@@ -14,7 +14,8 @@
 #include "macky/x86_hybrid.hpp"
 #include "sims2/language.hpp"
 #include "sims2/shader_prep.hpp"
-#include "sims2/ui_overlay.hpp"
+#include "macky/boot_screen.hpp"
+#include "sims2/boot_style.hpp"
 
 #include <fcntl.h>
 #include <sys/resource.h>
@@ -391,11 +392,12 @@ void DrawUiFrame(
     uint32_t width,
     uint32_t height,
     float scale,
-    const sims2::BootScreenState& state) {
+    const macky::boot_screen::State& state) {
     // The screen is drawn on the CPU (tens of MB at Retina size): redraw only when the text or
     // progress changes, and let the pulse animate at most ~20 times per second.
     static macky::IDirect3DTexture9* last_tex = nullptr;
-    static sims2::BootScreenState last;
+    static macky::boot_screen::State last;
+    static const macky::boot_screen::Style style = sims2::MakeBootStyle();
     static auto last_render = std::chrono::steady_clock::time_point{};
     const auto now = std::chrono::steady_clock::now();
     const bool text_changed = ui_tex != last_tex || state.status != last.status || state.detail != last.detail;
@@ -404,7 +406,7 @@ void DrawUiFrame(
     if (ui_tex && (text_changed || motion_due)) {
         macky::D3DLOCKED_RECT lr{};
         if (ui_tex->LockRect(0, &lr, nullptr, 0) == macky::D3D_OK) {
-            sims2::RenderBootScreenBgra(width, height, state, lr.pBits, static_cast<uint32_t>(lr.Pitch), scale);
+            macky::boot_screen::Render(style, state, width, height, lr.pBits, static_cast<uint32_t>(lr.Pitch), scale);
             ui_tex->UnlockRect(0);
             last_tex = ui_tex;
             last = state;
@@ -673,7 +675,7 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return 1;
     }
-    sims2::ApplyBundleDockIcon();
+    macky::boot_screen::ApplyBundleDockIcon();
     // Typed text arrives as SDL_TEXTINPUT (the character the macOS layout/dead keys/IME composed) and
     // becomes WM_CHAR in cp1252; without this SDL sends no text events at all.
     SDL_StartTextInput();
@@ -719,7 +721,7 @@ int main(int argc, char** argv) {
     device->CreateTexture(kPxWidth, kPxHeight, 1, 0, macky::D3DFMT_A8R8G8B8, 0, &ui_tex, nullptr);
 
     // Step 1: Show initial screen immediately (Apple HIG loading-and-progress)
-    sims2::BootScreenState ui_state;
+    macky::boot_screen::State ui_state;
     ui_state.status = macky::L("sims2.boot.verifying");
     ui_state.detail = macky::L("sims2.boot.saves", {docs_dir});
     ui_state.progress = 0.04f;

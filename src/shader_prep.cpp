@@ -1,5 +1,5 @@
 #include "sims2/shader_prep.hpp"
-#include "sims2/dbpf.hpp"
+#include "macky/formats/dbpf.hpp"
 #include "macky/d3d9_shader_translator.hpp"
 
 #include <cctype>
@@ -64,7 +64,7 @@ bool ShaderPreparer::PrepareFromPackage(
     const ProgressFn& on_progress) const {
     out_stats = ShaderPrepStats{};
 
-    DbpfArchive archive;
+    macky::formats::DbpfArchive archive;
     if (!archive.Open(package_path)) {
         return false;
     }

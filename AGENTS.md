@@ -67,6 +67,12 @@ MACKY_DEV_CONSOLE=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live
 - **Verificación completa siempre:** después de cada cambio en `macky-core` o `sims2-mac`, compila `TheSims2.app`, firma con `codesign --verify --deep --strict`, corre `ctest --test-dir build --output-on-failure` y commitea solo tus archivos (si otra sesión está trabajando en `macky-core`, nunca toques ni hagas `git add -A` sobre archivos ajenos).
 - **Comunicación:** español colombiano directo, sin rodeos ni listas largas; elige el mejor camino técnico y explica en una frase cualquier concepto nuevo. Confirma en una frase antes de borrar archivos del usuario (incluyendo `Thumbnails/` o guardados).
 
+## Qué es de Sims 2 y qué vive en `macky-core`
+
+- **Lector DBPF** (`.package`): `macky::formats::DbpfArchive` (`macky/formats/dbpf.hpp`), con su prueba en el `ctest` de `macky-core`. Aquí solo queda lo propio de Sims 2: la extracción de bloques `shaderSource` (`shader_prep.cpp`) y el mapeo de idiomas (`language.cpp`).
+- **Pantalla "Preparando el juego":** `macky::boot_screen::Render` (`macky/boot_screen.hpp`). `src/boot_style.mm` solo aporta el plumbob, el título "The Sims 2" y los colores; los textos los traduce `main.cpp` con `macky::L`.
+- `src/dbpf.cpp`, `include/sims2/dbpf.hpp`, `tests/test_dbpf.cpp`, `src/ui_overlay.mm` e `include/sims2/ui_overlay.hpp` quedaron fuera del build (pendientes de borrar cuando Esteban lo confirme).
+
 ## Hallazgos
 
 - **Binario principal (EA Ultimate Collection):** `Fun with Pets/SP9/TSBin/Sims2EP9.exe` (PE32 x86, compilado 2008-10-11, base `0x400000`). Usa intensivamente instrucciones **x87**.

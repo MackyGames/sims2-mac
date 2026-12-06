@@ -9,7 +9,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../macky-core" "${CMAKE_CURRENT_BINARY_DIR}/macky_core")
 
 add_library(sims2_data STATIC
-    src/dbpf.cpp
     src/language.cpp
     src/shader_prep.cpp
 )
@@ -26,10 +25,10 @@ target_link_libraries(sims2_data
 
 add_executable(TheSims2 MACOSX_BUNDLE
     src/main.cpp
-    src/ui_overlay.mm
+    src/boot_style.mm
 )
 
-set_source_files_properties(src/ui_overlay.mm PROPERTIES
+set_source_files_properties(src/boot_style.mm PROPERTIES
     COMPILE_FLAGS "-fobjc-arc"
 )
 
@@ -76,16 +75,7 @@ endif()
 
 enable_testing()
 
-add_executable(test_dbpf
-    tests/test_dbpf.cpp
-)
-
-target_link_libraries(test_dbpf
-    PRIVATE
-        sims2_data
-)
-
-add_test(NAME sims2_dbpf COMMAND test_dbpf)
+# The DBPF reader and its test now live in macky-core (macky::formats, ctest "dbpf").
 
 add_executable(inspect_materials
     tools/inspect_materials.cpp
@@ -127,6 +117,6 @@ target_compile_definitions(test_language PRIVATE SIMS2_SOURCE_DIR="${CMAKE_CURRE
 add_test(NAME sims2_language COMMAND test_language)
 
 # Tests rely on assert(); keep it active even in Release (see macky-core/CMakeLists.txt).
-foreach(sims2_test test_dbpf test_shader_prep test_language)
+foreach(sims2_test test_shader_prep test_language)
     target_compile_options(${sims2_test} PRIVATE -UNDEBUG)
 endforeach()
