@@ -41,6 +41,9 @@
 
 ## In progress
 
+- [ ] **Preparación de shaders con `macky::prep` (pedido de la sesión de video, 2026-12-06):** agente en rama `sims2-prep` (los dos repos, desde `integ-s2e`): sims2 solo extrae los bloques `shaderSource` y el resto pasa a `macky::prep::PrepareD3D9` (caché negativa, memoria de caídas, identidad del traductor).
+- [ ] **Medir `MACKY_PSO_ASYNC=1` en Sims 2 (pedido de la sesión de video):** draws aplazados y tirones, con y sin la variable, en la misma escena quieta y en Release; va en la corrida de medición de los lotes D3D9. Necesita permiso de Esteban. Ojo: el primer arranque con `integ-s2e` recompila los pipelines porque cambió la identidad del traductor; ese arranque no sirve para comparar.
+
 - [ ] **Pantalla de carga personalizable por juego (Esteban, 2026-12-06):** hecho en `pantalla-carga` y mezclado en `integ-s2e`. `macky::boot_screen::Style::render` deja que cada juego dibuje su pantalla completa; Sims 2 volvió a su dibujo original (`src/boot_screen_sims2.mm`), con 0 píxeles distintos en 9 estados contra el código viejo (`sims2_boot_screen`). Capturas locales en `docs/capturas/pantalla-carga/` (carpeta fuera de git). Falta verla en la corrida.
 
 - [ ] **Pausas en el creador de Sims (Pelo, Ropa, edad, color de piel) y en la familia (Esteban, 2026-12-02, build optimizada):** tres cosas en el log y la grabación (`sample` de 150 s). (1) `t=936-976 s`: unos 40 s sin cuadros con 66-70 % en el intérprete, en `0x107d2fc`-`0x107d40c`; se arregla al regenerar el dylib. (2) `t=889-905 s`: 10-18 cuadros/s con poco intérprete (0,6-4,3 %) y el reloj poniéndose al día 500-850 ms/s; causa sin conocer. (3) 12 % del hilo del juego se va en excepciones de C++ del host (`_Unwind`, buscar en dyld); falta ver quién las lanza. En la grabación salieron 4 pipelines nuevos, pero en toda la corrida se compilaron 196 (545 compilaciones de shader): la primera vez pueden causar pausas; falta medir cuánto.
