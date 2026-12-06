@@ -13,6 +13,7 @@
 #include "macky/win32_keyboard.hpp"
 #include "macky/win32_system.hpp"
 #include "macky/direct_present.hpp"
+#include "macky/window_size.hpp"
 #include "macky/win32_vfs.hpp"
 #include "macky/x86_hybrid.hpp"
 #include "sims2/delete_key.hpp"
@@ -139,30 +140,10 @@ LaunchConfig ReadLaunchConfig(const std::string& path, const std::string& home) 
 }
 
 // Window size, which is also the virtual desktop the game sees (GetSystemMetrics, GetMonitorInfo,
-// IDirect3D9::GetAdapterDisplayMode / EnumAdapterModes): the Mac primary display's aspect ratio,
-// as large as fits in its usable area (below the menu bar, beside the Dock, room for the title
-// bar) and at most 1920 px wide so the 32-bit engine gets a mode it already knows how to budget.
-struct WindowSize {
-    uint32_t w, h;
-};
-
-WindowSize PickWindowSizeForPrimaryDisplay() {
-    constexpr int kTitleBar = 32;  // macOS window title bar, in points
-    constexpr double kMaxWidth = 1920.0;
-    SDL_DisplayMode dm{};
-    if (SDL_GetDesktopDisplayMode(0, &dm) != 0 || dm.w <= 0 || dm.h <= 0) {
-        return {macky::kDefaultDesktopWidth, macky::kDefaultDesktopHeight};
-    }
-    SDL_Rect usable{0, 0, dm.w, dm.h};
-    if (SDL_GetDisplayUsableBounds(0, &usable) != 0 || usable.w <= 0 || usable.h <= kTitleBar) {
-        usable = {0, 0, dm.w, dm.h + kTitleBar};
-    }
-    const double aspect = static_cast<double>(dm.w) / dm.h;
-    const double w = std::min({static_cast<double>(usable.w), kMaxWidth, (usable.h - kTitleBar) * aspect});
-    const long wi = std::max(1L, std::lround(w));
-    const long hi = std::max(1L, std::lround(w / aspect));
-    return {static_cast<uint32_t>(wi), static_cast<uint32_t>(hi)};
-}
+// IDirect3D9::GetAdapterDisplayMode / EnumAdapterModes): the aspect ratio of the display the window opens
+// on (macky::present::FitWindowToDisplay), as large as fits its usable area, at most 1920 px wide so the
+// 32-bit engine gets a mode it already knows how to budget. No bars: the back buffer has the window's shape.
+constexpr uint32_t kMaxWindowWidth = 1920;
 
 // The engine reopens at the resolution saved in userProps.xml (activeDeviceDisplayMode
 // "WxHxBPPxHz"). When the Mac's primary display changes (MacBook 16:10 -> external 16:9 monitor or
@@ -347,7 +328,10 @@ Viewport FitViewport(float win_w, float win_h, float game_w, float game_h) {
     return {(win_w - w) * 0.5f, (win_h - h) * 0.5f, w, h};
 }
 
-// Part of the game's back buffer that its window covers. Sims 2 sizes its window in 0x696200:
+// Part of the game's back buffer that its window covers. This rule is Sims 2's own, not Direct3D 9's: it is
+// the engine's window-fit code (0x696200; compare 0x696231, `lea edi,[eax-0xa]` at 0x696235 and 0x696244,
+// hard-coded 10 px against the work area from GetMonitorInfo), so the margin stays here and not in macky-core.
+// Sims 2 sizes its window in 0x696200:
 // when the requested size is >= the monitor work area it shrinks it to work area - 10 px and
 // centers it (`lea edi, [eax-0xa]` at 0x696235). The virtual desktop is the Mac window's size and
 // the engine runs at that same resolution, so its window ends up 10 px smaller while the
@@ -680,16 +664,19 @@ int main(int argc, char** argv) {
         std::cout << "[TheSims2] idioma: " << lang_code << " (lcid 0x" << std::hex << sims2::RegistryFor(lang_code).lcid << std::dec << ")\n";
     }
 
-    const WindowSize win_size = PickWindowSizeForPrimaryDisplay();
+    // The window opens on the display under the mouse (else the primary one); its size follows that display.
+    const int open_display = macky::present::DisplayForNewWindow();
+    const macky::present::WindowSize win_size = macky::present::PickWindowSizeForDisplay(
+        open_display, kMaxWindowWidth, {macky::kDefaultDesktopWidth, macky::kDefaultDesktopHeight});
     const uint32_t kWidth = win_size.w;
     const uint32_t kHeight = win_size.h;
     macky::SetHostPrimaryDisplaySize(kWidth, kHeight);
-    std::cout << "[TheSims2] ventana y escritorio virtual: " << kWidth << "x" << kHeight << "\n";
+    std::cout << "[TheSims2] ventana y escritorio virtual: " << kWidth << "x" << kHeight << " (pantalla " << open_display << ")\n";
     SyncUserPropsDisplayMode(docs_dir + "/Config/userProps.xml", kWidth, kHeight);
     SDL_Window* window = SDL_CreateWindow(
         "The Sims 2 — MackyGames (Apple Silicon Metal)",
-        SDL_WINDOWPOS_CENTERED,
-        SDL_WINDOWPOS_CENTERED,
+        SDL_WINDOWPOS_CENTERED_DISPLAY(open_display),
+        SDL_WINDOWPOS_CENTERED_DISPLAY(open_display),
         kWidth,
         kHeight,
         SDL_WINDOW_METAL | SDL_WINDOW_ALLOW_HIGHDPI);
@@ -968,7 +955,12 @@ int main(int argc, char** argv) {
                     filter.Apply([&e](uint32_t va, uint32_t& out) { return e.ReadGuestU32(va, out); }, ev.message,
                                  ev.wparam, ev.lparam);
                 });
-                if (!presenter.Attach(exec)) {
+                if (presenter.Attach(exec)) {
+                    // SetPresentSourceRect (macky-core main, not merged yet) will crop the engine's 10 px margin
+                    // (right and bottom, clear colour 0x404080) so the client area fills the window:
+                    //   const GameContent gc = GameContentSize(kWidth, kHeight, kWidth, kHeight);
+                    //   exec.SetPresentSourceRect(0, 0, gc.w, gc.h);
+                } else {
                     exec.SetPresentFrameCallback([&](uint32_t w, uint32_t h, const uint32_t* bgra) {
                         {
                             std::lock_guard<std::mutex> lock(frame_mutex);
