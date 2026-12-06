@@ -71,7 +71,6 @@ MACKY_DEV_CONSOLE=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live
 
 - **Lector DBPF** (`.package`): `macky::formats::DbpfArchive` (`macky/formats/dbpf.hpp`), con su prueba en el `ctest` de `macky-core`. Aquí solo queda lo propio de Sims 2: la extracción de bloques `shaderSource` (`shader_prep.cpp`) y el mapeo de idiomas (`language.cpp`).
 - **Pantalla "Preparando el juego":** `macky::boot_screen::Render` (`macky/boot_screen.hpp`). `src/boot_style.mm` solo aporta el plumbob, el título "The Sims 2" y los colores; los textos los traduce `main.cpp` con `macky::L`.
-- `src/dbpf.cpp`, `include/sims2/dbpf.hpp`, `tests/test_dbpf.cpp`, `src/ui_overlay.mm` e `include/sims2/ui_overlay.hpp` quedaron fuera del build (pendientes de borrar cuando Esteban lo confirme).
 
 ## Hallazgos
 
