@@ -797,9 +797,16 @@ int main(int argc, char** argv) {
                     if (done != total && now - last_draw < std::chrono::milliseconds(33)) return;
                     last_draw = now;
                     SDL_PumpEvents(); // keep macOS from flagging the window as unresponsive
-                    ui_state.status = macky::L("sims2.boot.shaders_n", {st.translated_ok});
-                    ui_state.detail = macky::L("sims2.boot.shader_script", {done, total});
-                    ui_state.progress = 0.20f + 0.35f * (total ? static_cast<float>(done) / total : 1.0f);
+                    // Reading scripts (Sims 2) first, then macky::prep translates: its progress arrives only
+                    // when the step is slow enough to deserve the screen (macky::prep::ScreenRule).
+                    if (st.preparing) {
+                        ui_state.status = macky::L("sims2.boot.shaders_n", {done});
+                        ui_state.progress = 0.27f + 0.28f * (total ? static_cast<float>(done) / total : 1.0f);
+                    } else {
+                        ui_state.status = macky::L("sims2.boot.shaders_n", {st.translated_ok});
+                        ui_state.detail = macky::L("sims2.boot.shader_script", {done, total});
+                        ui_state.progress = 0.20f + 0.07f * (total ? static_cast<float>(done) / total : 1.0f);
+                    }
                     DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
                 });
         }

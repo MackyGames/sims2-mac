@@ -1,12 +1,11 @@
 #include "sims2/shader_prep.hpp"
 #include "macky/formats/dbpf.hpp"
 #include "macky/d3d9_shader_translator.hpp"
+#include "macky/shader_prep.hpp"
 
 #include <cctype>
+#include <cstdio>
 #include <filesystem>
-#include <fstream>
-#include <iomanip>
-#include <sstream>
 #include <unordered_set>
 
 namespace fs = std::filesystem;
@@ -48,43 +47,23 @@ std::vector<std::string> ExtractShaderSourceBlocks(const std::string& script) {
     return blocks;
 }
 
-std::string Hex64(uint64_t v) {
-    std::ostringstream oss;
-    oss << "0x" << std::hex << std::setw(16) << std::setfill('0') << v;
-    return oss.str();
-}
-
 } // namespace
 
-bool ShaderPreparer::PrepareFromPackage(
+bool ShaderPreparer::ExtractInputs(
     const std::string& package_path,
-    const std::string& manifest_out_path,
-    const std::string& local_msl_cache_dir,
+    std::vector<macky::prep::D3D9Input>& inputs,
+    macky::prep::Manifest& skipped,
     ShaderPrepStats& out_stats,
     const ProgressFn& on_progress) const {
     out_stats = ShaderPrepStats{};
+    inputs.clear();
 
     macky::formats::DbpfArchive archive;
     if (!archive.Open(package_path)) {
         return false;
     }
 
-    if (!local_msl_cache_dir.empty()) {
-        std::error_code ec;
-        fs::create_directories(local_msl_cache_dir, ec);
-    }
-    {
-        std::error_code ec;
-        fs::path parent = fs::path(manifest_out_path).parent_path();
-        if (!parent.empty()) {
-            fs::create_directories(parent, ec);
-        }
-    }
-
-    std::vector<ShaderManifestEntry> manifest;
     std::unordered_set<uint64_t> seen_hashes;
-    macky::D3D9ShaderTranslator translator;
-
     size_t total_scripts = 0;
     for (const auto& entry : archive.Entries()) {
         total_scripts += (entry.type_id == 0xCD7FE87Au) ? 1 : 0;
@@ -105,60 +84,81 @@ bool ShaderPreparer::PrepareFromPackage(
         }
         ++out_stats.dbpf_scripts;
 
+        char name[40];
+        std::snprintf(name, sizeof(name), "%08x-%08x", entry.group_id, entry.instance_id);
+
         std::string script(data.begin(), data.end());
-        auto blocks = ExtractShaderSourceBlocks(script);
-        for (const auto& block : blocks) {
+        for (auto& block : ExtractShaderSourceBlocks(script)) {
             ++out_stats.shader_blocks_found;
             const uint64_t h = macky::D3D9ShaderTranslator::HashSource(block);
             if (!seen_hashes.insert(h).second) {
                 continue; // deduplicate identical fragments
             }
 
+            const char* skip_reason = nullptr;
             if (block.find('$') != std::string::npos || block.find('&') != std::string::npos) {
                 ++out_stats.skipped_templated;
-                manifest.push_back({h, "template", "mixed", "templated"});
+                skip_reason = "templated";
+            } else if (block.find("vertexfragment") != std::string::npos ||
+                       block.find("pixelfragment") != std::string::npos ||
+                       block.find("asm_fragment") != std::string::npos) {
+                ++out_stats.skipped_unsupported;
+                skip_reason = "hlsl_fragment";
+            }
+            if (skip_reason) {
+                macky::prep::ManifestRow row;
+                row.hash = macky::prep::Hex64(h);
+                row.name = name;
+                row.size = block.size();
+                row.status = macky::prep::Status::Skipped;
+                row.reason = skip_reason;
+                skipped.Add(std::move(row));
                 continue;
             }
 
-            if (block.find("vertexfragment") != std::string::npos ||
-                block.find("pixelfragment") != std::string::npos ||
-                block.find("asm_fragment") != std::string::npos) {
-                ++out_stats.skipped_unsupported;
-                manifest.push_back({h, "hlsl_fragment", "fragment", "hlsl_fragment"});
-                continue;
-            }
-
-            const std::string fn_name = "s2_" + Hex64(h);
-            auto res = translator.TranslateAsm(block, fn_name);
-            if (res.success) {
-                ++out_stats.translated_ok;
-                const std::string stage = (res.stage == macky::ShaderStage::Vertex) ? "vertex" : "pixel";
-                manifest.push_back({h, res.profile, stage, "translated"});
-
-                if (!local_msl_cache_dir.empty()) {
-                    fs::path msl_path = fs::path(local_msl_cache_dir) / (fn_name + ".metal");
-                    std::ofstream out(msl_path);
-                    out << res.msl_source;
-                }
-            } else {
-                ++out_stats.skipped_unsupported;
-                manifest.push_back({h, res.profile.empty() ? "unknown" : res.profile, "unknown", "unsupported"});
-            }
+            macky::prep::D3D9Input in;
+            in.name = name;
+            in.asm_text = std::move(block);
+            inputs.push_back(std::move(in));
         }
     }
 
     if (on_progress) {
         on_progress(total_scripts, total_scripts, out_stats);
     }
+    return true;
+}
 
-    std::ofstream mf(manifest_out_path);
-    if (!mf) {
+bool ShaderPreparer::PrepareFromPackage(
+    const std::string& package_path,
+    const std::string& manifest_out_path,
+    const std::string& cache_dir,
+    ShaderPrepStats& out_stats,
+    const ProgressFn& on_progress) const {
+    std::vector<macky::prep::D3D9Input> inputs;
+    macky::prep::Manifest manifest; // starts with the blocks Sims 2 itself skips
+    if (!ExtractInputs(package_path, inputs, manifest, out_stats, on_progress)) {
         return false;
     }
-    mf << "hash\tprofile\tstage\tstatus\n";
-    for (const auto& row : manifest) {
-        mf << Hex64(row.hash) << "\t" << row.profile << "\t" << row.stage << "\t" << row.status << "\n";
+
+    macky::prep::D3D9Options options;
+    options.cache_dir = cache_dir;
+    options.manifest_path = manifest_out_path;
+    if (!manifest_out_path.empty()) {
+        std::error_code ec;
+        const fs::path parent = fs::path(manifest_out_path).parent_path();
+        if (!parent.empty()) {
+            fs::create_directories(parent, ec);
+        }
     }
+    out_stats.preparing = true;
+    if (on_progress) {
+        options.run.on_progress = [&](size_t done, size_t total) { on_progress(done, total, out_stats); };
+    }
+    const macky::prep::PrepStats st = macky::prep::PrepareD3D9(inputs, options, &manifest);
+    out_stats.prep = st;
+    out_stats.translated_ok = st.produced + st.cached;
+    out_stats.skipped_unsupported += st.failed + st.negative + st.timed_out;
     return true;
 }
 
