@@ -17,12 +17,14 @@ Primero lee las reglas del org en `../AGENTS.md` y el índice de síntomas en `.
 cd /Users/eloboguerrero/GitHub/MackyGames/sims2-mac
 cmake --build build && codesign --force --deep --sign - build/TheSims2.app && codesign --verify --deep --strict build/TheSims2.app
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f build/TheSims2.app
+# Las pruebas de macky-core no entran por defecto; para incluirlas: cmake -S . -B build -DMACKY_BUILD_TOOLS=ON -DMACKY_BUILD_TESTS=ON
 ctest --test-dir build --output-on-failure
 
 # Correr en vivo con log capturado
 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live.log 2>&1 &
 
 # Regenerar sims2_native.dylib tras capturar nueva cobertura (corriendo con MACKY_COVERAGE=...)
+cmake --build build --target macky_recomp   # los juegos no la compilan por defecto
 build/macky_core/macky_recomp ~/Downloads/rld-s2mg/Sims2EP9.exe \
   --coverage "$HOME/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg" \
   --lift-section .securom \
@@ -72,6 +74,11 @@ MACKY_DEV_CONSOLE=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live
 - **Verificación completa siempre:** después de cada cambio en `macky-core` o `sims2-mac`, compila `TheSims2.app`, firma con `codesign --verify --deep --strict`, corre `ctest --test-dir build --output-on-failure` y commitea solo tus archivos (si otra sesión está trabajando en `macky-core`, nunca toques ni hagas `git add -A` sobre archivos ajenos).
 - **Comunicación:** español colombiano directo, sin rodeos ni listas largas; elige el mejor camino técnico y explica en una frase cualquier concepto nuevo. Confirma en una frase antes de borrar archivos del usuario (incluyendo `Thumbnails/` o guardados).
 
+## Qué es de Sims 2 y qué vive en `macky-core`
+
+- **Lector DBPF** (`.package`): `macky::formats::DbpfArchive` (`macky/formats/dbpf.hpp`), con su prueba en el `ctest` de `macky-core`. Aquí solo queda lo propio de Sims 2: la extracción de bloques `shaderSource` (`shader_prep.cpp`) y el mapeo de idiomas (`language.cpp`).
+- **Pantalla "Preparando el juego":** `macky::boot_screen::Render` (`macky/boot_screen.hpp`). `src/boot_style.mm` solo aporta el plumbob, el título "The Sims 2" y los colores; los textos los traduce `main.cpp` con `macky::L`.
+
 ## Hallazgos
 
 - **Binario principal (EA Ultimate Collection):** `Fun with Pets/SP9/TSBin/Sims2EP9.exe` (PE32 x86, compilado 2008-10-11, base `0x400000`). Usa intensivamente instrucciones **x87**.
@@ -105,7 +112,7 @@ MACKY_DEV_CONSOLE=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live
 
 El sistema vive en `macky-core` (ver su `AGENTS.md` e `infra/cache-worker/README.md`); aquí solo se conecta, en `src/main.cpp`, con `game_id = "sims2-mac"`:
 
-- **Apagado hasta desplegar el Worker:** `kDefaultSharedCacheUrl` y `kSeedPublicKeyHex` están vacíos. Sin URL no hay diálogo, ni ítem de menú, ni envíos. Para probarlo: `cache_url=<url del Worker>` en `~/Library/Application Support/MackyGames/TheSims2/launch.cfg`; `semilla_url=` solo si la semilla viene de otra fuente (por defecto `<cache_url>/v1/seed/sims2-mac/<sha256 del exe>/`).
+- **Envío apagado por ahora (2026-12-02, decisión de Esteban):** `kDefaultSharedCacheUrl` está vacío. Sin URL no hay diálogo, ni ítem de menú, ni envíos, ni semillas. Los datos se integran a mano con `importar_datos_amigos` al cerrar cada corrida; se retoma cuando los repos suban a GitHub. Para probarlo: `cache_url=https://macky-cache.mackygames.workers.dev` en `~/Library/Application Support/MackyGames/TheSims2/launch.cfg`; `semilla_url=` solo si la semilla viene de otra fuente (por defecto `<cache_url>/v1/seed/sims2-mac/<sha256 del exe>/`).
 - **`coverage=1` en `launch.cfg`:** graba la cobertura sin `MACKY_COVERAGE` (en `.../TheSims2/coverage-rld-s2mg`). Las copias de prueba que se reparten a los amigos la llevan encendida.
 - **Consentimiento:** diálogo una sola vez ("¿Compartir tu caché de compilación?", botones "Compartir" y "No compartir" sin botón por defecto; Esc = No compartir; tras un No no se vuelve a preguntar), en `cache_compartida.cfg`; reversible en *Ayuda > Compartir caché de compilación*. Se envía solo en salida normal (el juego salió por su menú o se cerró la ventana), nunca tras un crash.
 - **Datos que llegan a este repo** con `macky-core/tools/importar_datos_amigos --desde-r2 --juego sims2-mac --apply`: `data/pso_manifest.tsv` y `data/coverage/<sha256>/`. `data/exe_sha256.txt` es la lista permitida del Worker (`scripts/sincronizar_juegos.py`).

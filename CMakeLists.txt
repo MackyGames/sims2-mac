@@ -14,7 +14,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../macky-core" "${CMAKE_CURRENT_BINARY_DIR}/macky_core")
 
 add_library(sims2_data STATIC
-    src/dbpf.cpp
     src/delete_key.cpp
     src/language.cpp
     src/shader_prep.cpp
@@ -35,10 +34,10 @@ target_link_libraries(sims2_data
 add_executable(TheSims2 MACOSX_BUNDLE
     src/main.cpp
     src/prepare_screen.cpp
-    src/ui_overlay.mm
+    src/boot_style.mm
 )
 
-set_source_files_properties(src/ui_overlay.mm PROPERTIES
+set_source_files_properties(src/boot_style.mm PROPERTIES
     COMPILE_FLAGS "-fobjc-arc"
 )
 
@@ -89,16 +88,7 @@ endif()
 
 enable_testing()
 
-add_executable(test_dbpf
-    tests/test_dbpf.cpp
-)
-
-target_link_libraries(test_dbpf
-    PRIVATE
-        sims2_data
-)
-
-add_test(NAME sims2_dbpf COMMAND test_dbpf)
+# The DBPF reader and its test now live in macky-core (macky::formats, ctest "dbpf").
 
 add_executable(inspect_materials
     tools/inspect_materials.cpp
@@ -168,6 +158,6 @@ add_test(NAME sims2_steam_boot_sim COMMAND test_steam_boot)
 set_tests_properties(sims2_steam_boot_sim PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SIMS2_STEAM_CLIENT_SIM=1" LABELS slow)
 
 # Tests rely on assert(); keep it active even in Release (see macky-core/CMakeLists.txt).
-foreach(sims2_test test_dbpf test_shader_prep test_language test_delete_key test_steam_boot)
+foreach(sims2_test test_shader_prep test_language test_delete_key test_steam_boot)
     target_compile_options(${sims2_test} PRIVATE -UNDEBUG)
 endforeach()

@@ -1,4 +1,4 @@
-#include "sims2/dbpf.hpp"
+#include "macky/formats/dbpf.hpp"
 #include "macky/win32_vfs.hpp"
 
 #include <iostream>
@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    sims2::DbpfArchive archive;
+    macky::formats::DbpfArchive archive;
     if (!archive.Open(argv[1])) {
         std::cerr << "Failed to open DBPF: " << argv[1] << "\n";
         return 1;

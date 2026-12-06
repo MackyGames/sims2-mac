@@ -2,7 +2,7 @@
 // Kept out of main.cpp on purpose: main() only calls PrepareGame() and InstallPipelineProgressTitle().
 #pragma once
 
-#include "sims2/ui_overlay.hpp"
+#include "macky/boot_screen.hpp"
 
 #include <functional>
 #include <string>
@@ -19,7 +19,7 @@ struct PrepareParams {
     // Decrypted-code snapshot of a protected exe (Steam): the module is lifted from it and its image hash is
     // the decrypted one. "" = the exe's own bytes (rld-s2mg, with --lift-section .securom).
     std::string image_snapshot;
-    std::function<void(const BootScreenState&)> draw; // draws one frame of the boot screen
+    std::function<void(const macky::boot_screen::State&)> draw; // draws one frame of the boot screen
 };
 
 struct PrepareOutcome {

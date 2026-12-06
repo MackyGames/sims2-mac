@@ -37,7 +37,7 @@ sources:
 
 ## Ghidra on this Mac
 <!-- tags: topic=reverse-engineering; platform=macos; concern=compatibility; keywords=ghidra, apple silicon, decompile native, java, heap, securom -->
-- **Native decompiler is already built** at `Ghidra/Features/Decompiler/os/mac_arm_64/decompile` (see the sims1 guide for `make ghidra_opt` if it goes missing). Java: `JAVA_HOME=/opt/homebrew/opt/openjdk`. Heap: `MAXMEM=8G` works (the scripts set it). 2026-11-30
+- **The decompiler in craft-anything's `os/mac_arm_64/decompile` is x86_64, despite the folder name.** Check it with `lipo -archs`: plain `make ghidra_opt` builds x86_64 (Rosetta). Build arm64 with macky-core `tools/ghidra/build_decompiler.sh <ghidra_dir>`. Java: `JAVA_HOME=/opt/homebrew/opt/openjdk`. Heap: Ghidra 12 headless reads `GHIDRA_HEADLESS_MAXMEM` (`MAXMEM` is ignored). 2026-12-02
 - **Ignore SecuROM when analyzing.** `full-scripts/SetNoExec.java` runs as pre-script and clears the execute flag of every block at or above 0x14c8000 (`Stext`, `Sitext`, `Srdata`, `Sdata`, `.securom`). Without it Ghidra spends its time (and logs thousands of "non-existing memory" errors) decompiling the VM. 2026-11-30
 - **Timings (M-series, 8 cores):** import + autoanalysis 12 min; `CreateAll.java` 27 min; `CreateAll.java lenient` 18 min; `FixJT.java all` and `ExportFull.java` a few minutes each. 2026-11-30
 

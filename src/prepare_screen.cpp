@@ -97,7 +97,7 @@ PrepareOutcome PrepareGame(const PrepareParams& params) {
         return out;
     }
 
-    BootScreenState ui;
+    macky::boot_screen::State ui;
     bool tools_prompted = false;
     if (plan.tools_missing) {
         // Without the Command Line Tools the game still runs (interpreter, slower): explain once, wait for a key.
