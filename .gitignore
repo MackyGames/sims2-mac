@@ -23,3 +23,6 @@ docs/capturas/
 
 # Espacio de ingeniería inversa local (código descompilado con copyright, nunca en git)
 re/
+
+# Arte del icono: sale de la copia del juego del usuario
+resources/AppIcon.icon/Assets/

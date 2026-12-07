@@ -57,16 +57,47 @@ target_link_libraries(TheSims2
         "-framework ImageIO"
 )
 
+# App icon (Icon Composer, resources/AppIcon.icon): actool compiles it into Assets.car, which macOS 26+
+# shows as a native icon (a plain .icns gets boxed in a gray square there), plus AppIcon.icns for
+# older systems. Info.plist names both (CFBundleIconName / CFBundleIconFile). The artwork in
+# resources/AppIcon.icon/Assets/ comes from the user's copy of the game, so it stays out of git
+# (.gitignore); without it the app builds with the generic icon.
+set(SIMS2_ICON_SRC "${CMAKE_CURRENT_SOURCE_DIR}/resources/AppIcon.icon")
+set(SIMS2_ICON_OUT "${CMAKE_CURRENT_BINARY_DIR}/appicon")
+if(EXISTS "${SIMS2_ICON_SRC}/Assets/plumbob.png")
+    file(GLOB SIMS2_ICON_ASSETS CONFIGURE_DEPENDS "${SIMS2_ICON_SRC}/Assets/*")
+    add_custom_command(
+        OUTPUT "${SIMS2_ICON_OUT}/Assets.car" "${SIMS2_ICON_OUT}/AppIcon.icns"
+        COMMAND ${CMAKE_COMMAND} -E rm -rf "${SIMS2_ICON_OUT}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${SIMS2_ICON_OUT}"
+        COMMAND xcrun actool "${SIMS2_ICON_SRC}" --compile "${SIMS2_ICON_OUT}" --platform macosx
+            --minimum-deployment-target 14.0 --app-icon AppIcon --include-all-app-icons
+            --output-partial-info-plist "${SIMS2_ICON_OUT}/partial.plist" > "${SIMS2_ICON_OUT}/actool.log"
+        COMMAND ${CMAKE_COMMAND} -E cat "${SIMS2_ICON_OUT}/AppIcon.icns" > /dev/null
+        DEPENDS "${SIMS2_ICON_SRC}/icon.json" ${SIMS2_ICON_ASSETS}
+        COMMENT "Compiling the app icon (actool)"
+        VERBATIM)
+    add_custom_target(sims2_appicon DEPENDS "${SIMS2_ICON_OUT}/Assets.car" "${SIMS2_ICON_OUT}/AppIcon.icns")
+    add_dependencies(TheSims2 sims2_appicon)
+    add_custom_command(TARGET TheSims2 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Resources"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${SIMS2_ICON_OUT}/AppIcon.icns" "${SIMS2_ICON_OUT}/Assets.car"
+            "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Resources/"
+        COMMENT "Copying the app icon into TheSims2.app/Contents/Resources")
+    # POST_BUILD only runs on relink: relink when the icon changes, or a new icon never reaches the bundle.
+    set_property(TARGET TheSims2 APPEND PROPERTY LINK_DEPENDS "${SIMS2_ICON_OUT}/Assets.car")
+else()
+    message(STATUS "Sin arte del icono en resources/AppIcon.icon/Assets/: la app usa el icono genérico")
+endif()
+
 add_custom_command(TARGET TheSims2 POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Resources"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_BINARY_DIR}/macky_core/macky_basic.metallib"
         "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Resources/macky_basic.metallib"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/resources/AppIcon.icns"
-        "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Resources/AppIcon.icns"
     COMMAND ${CMAKE_COMMAND} -E touch "$<TARGET_BUNDLE_DIR:TheSims2>"
-    COMMENT "Copying Metal library and AppIcon.icns into TheSims2.app/Contents/Resources"
+    COMMENT "Copying Metal library into TheSims2.app/Contents/Resources"
 )
 
 # Text tables of the app (locale/<code>.strings) and macky-core's, into Resources/locale.
