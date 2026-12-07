@@ -889,8 +889,9 @@ int main(int argc, char** argv) {
                     const auto lp = e->ProbeLive();
                     p.active = true;
                     p.steps = lp.steps;
-                    p.last_eip = lp.last_eip;
-                    p.has_eip = lp.last_eip != 0;
+                    p.last_pc = lp.last_eip;
+                    p.has_pc = lp.last_eip != 0;
+                    p.arch = macky::devconsole::Arch::kX86;
                     p.native_calls = lp.native_calls;
                 }
                 return p;
