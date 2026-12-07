@@ -2,6 +2,7 @@
 // The layout, text and progress drawing live in macky-core (macky/boot_screen.hpp).
 #import <CoreGraphics/CoreGraphics.h>
 
+#include "sims2/boot_screen_sims2.hpp"
 #include "sims2/boot_style.hpp"
 
 namespace sims2 {
@@ -50,7 +51,9 @@ macky::boot_screen::Style MakeBootStyle() {
     macky::boot_screen::Style style;
     style.title = "The Sims 2";
     style.subtitle = "MackyGames · Apple Silicon Metal";
-    style.draw_logo = DrawPlumbob;
+    style.draw_logo = DrawPlumbob; // only used by the generic drawing; the hook below replaces it
+    // The Sims 2 draws its whole screen itself (boot_screen_sims2.mm), exactly as it always looked.
+    style.render = RenderSims2BootScreen;
 
     // Navy gradient with a periwinkle tile veil, a cream active tile and a pale green -> cyan bar.
     auto& p = style.palette;

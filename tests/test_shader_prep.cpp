@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -23,6 +25,10 @@ void BuildUncompressedMaterialsPackage(const fs::path& pkg_path) {
         "vs_1_1\n"
         "dcl_position v0\n"
         "m4x4 oPos, v0, c0\n"
+        "endShaderSource\n"
+        "shaderSource\n"
+        "vs_1_1\n"
+        "mov oPos, $position\n"
         "endShaderSource\n";
 
     const uint32_t data_offset = 96;
@@ -53,7 +59,8 @@ void BuildUncompressedMaterialsPackage(const fs::path& pkg_path) {
 } // namespace
 
 int main() {
-    const fs::path tmp = fs::temp_directory_path() / "sims2_shader_prep_test";
+    // Everything goes under a per-process temp folder (never inside the repo tree).
+    const fs::path tmp = fs::temp_directory_path() / ("sims2_shader_prep_test_" + std::to_string(::getpid()));
     fs::remove_all(tmp);
     fs::create_directories(tmp);
 
@@ -66,9 +73,23 @@ int main() {
     sims2::ShaderPrepStats stats;
     assert(preparer.PrepareFromPackage(pkg.string(), manifest.string(), cache.string(), stats));
     assert(stats.dbpf_scripts == 1);
-    assert(stats.shader_blocks_found == 1);
+    assert(stats.shader_blocks_found == 2 && stats.skipped_templated == 1);
     assert(stats.translated_ok == 1);
+    assert(stats.prep.produced == 1);
     assert(fs::exists(manifest));
+    // The MSL lives where macky::prep puts it, under the translator identity.
+    assert(fs::exists(fs::path(macky::prep::D3D9MslDir(cache.string()))));
+
+    // Second start: nothing is translated again, the output is found on disk.
+    sims2::ShaderPrepStats warm;
+    assert(preparer.PrepareFromPackage(pkg.string(), manifest.string(), cache.string(), warm));
+    assert(warm.translated_ok == 1 && warm.prep.produced == 0 && warm.prep.cached == 1);
+
+    // The shader Sims 2 itself cannot feed (templated) is a "skipped" manifest row, never translated.
+    macky::prep::Manifest m;
+    assert(m.Load(manifest.string()));
+    assert(m.Rows().size() == 2 && m.Count(macky::prep::Status::Ok) == 1 &&
+           m.Count(macky::prep::Status::Skipped) == 1);
 
     fs::remove_all(tmp);
     std::cout << "[test_shader_prep] Shader preparation pipeline passed.\n";

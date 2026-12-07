@@ -21,3 +21,4 @@ sims2.hybrid.steps = x86 ({0} pas) : {1}
 sims2.hybrid.steps_decrypted = x86 ({0} pas, .text déchiffré) : {1}
 sims2.hybrid.map_error = Erreur de mappage du PE32 en mémoire virtuelle
 sims2.hybrid.header_error = Erreur de lecture de l'en-tête PE32
+sims2.boot.prepare_first_time = Une seule fois : construction de la version rapide du jeu pour ce Mac. Les démarrages suivants sont instantanés.

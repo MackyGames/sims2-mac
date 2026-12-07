@@ -60,6 +60,13 @@ MACKY_DEV_CONSOLE=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live
 - Si cambias el traductor de shaders (`d3d9_shader_translator.cpp`), borra `~/Library/Application Support/MackyGames/The Sims 2/shader_cache` antes de probar para no cargar MSL viejo.
 - Para aislar regresiones de Metal 4 vs Metal 3, lanza con `MACKY_GPU_LEGACY=1`.
 
+## Preparando el juego (primera corrida)
+
+`src/prepare_screen.cpp` (`sims2::PrepareGame`, llamado una sola vez desde `main.cpp` tras elegir el exe) usa `macky/prepare.hpp` de `macky-core`: módulo en `~/Library/Application Support/MackyGames/TheSims2/sims2_native.dylib` (+ `.meta`), helper `Contents/Helpers/macky_recomp` (con `--lift-section .securom`) y cobertura `Contents/Resources/coverage/<sha256>/` copiada de `data/coverage/` por CMake (`macky_bundle_recomp`). Primera vez: pantalla "Preparando el juego…" con etapa (código nativo n/N), tiempo estimado y Espacio = "Jugar ya (más lento)"; sin Command Line Tools, explica y con **I** lanza `xcode-select --install`. Con un módulo viejo válido arranca con él y reconstruye detrás (se activa en el próximo arranque). Pipelines n/N aparece en el título de la ventana (corren dentro de `CreateDevice`).
+- Un `--native-module <ruta>` o `native_module=` en `launch.cfg` manda y salta la preparación; `--no-prepare` o `MACKY_PREPARE=0` la apagan; `MACKY_RECOMP=<ruta>` apunta a un `macky_recomp` fuera del bundle (desarrollo).
+- Un `sims2_native.dylib` hecho a mano (sin `.meta`) se adopta si su ABI y hash de imagen coinciden; nunca se reemplaza sin que cambie exe, ABI, cobertura del bundle o la semilla lo pida.
+- Para probarlo sin tocar el módulo del usuario: `HOME` aparte o borrar solo una copia, y correr `build/TheSims2.app` (ver la corrida de validación en el commit).
+
 ## Cómo operamos en este repo
 
 - **Diagnóstico antes de editar:** ante cualquier crash o glitch visual, primero lee `/tmp/sims2_live.log` y desensambla la dirección exacta (`objdump -d --x86-asm-syntax=intel --start-address=0x… --stop-address=0x… ~/Downloads/rld-s2mg/Sims2EP9.exe`). Nunca adivines ni parches síntomas.

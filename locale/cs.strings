@@ -21,3 +21,4 @@ sims2.hybrid.steps = x86 (kroků: {0}): {1}
 sims2.hybrid.steps_decrypted = x86 (kroků: {0}, .text dešifrován): {1}
 sims2.hybrid.map_error = Chyba při mapování PE32 do virtuální paměti
 sims2.hybrid.header_error = Chyba při čtení hlavičky PE32
+sims2.boot.prepare_first_time = Jen poprvé: pro tento Mac se sestavuje rychlá verze hry. Další spuštění jsou okamžitá.

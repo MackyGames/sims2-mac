@@ -1,19 +1,29 @@
 #include <SDL2/SDL.h>
 
+#include "macky/close_request.hpp"
 #include "macky/d3d9.hpp"
 #include "macky/dev_console.hpp"
 #include "macky/diag_export.hpp"
 #include "macky/shared_cache.hpp"
 #include "macky/dsound.hpp"
 #include "macky/host_cursor.hpp"
+#include "macky/host_dialog.hpp"
 #include "macky/locale.hpp"
 #include "macky/pe_loader.hpp"
 #include "macky/win32_keyboard.hpp"
 #include "macky/win32_system.hpp"
+#include "macky/direct_present.hpp"
+#include "macky/window_size.hpp"
 #include "macky/win32_vfs.hpp"
 #include "macky/x86_hybrid.hpp"
+#include "sims2/delete_key.hpp"
 #include "sims2/language.hpp"
+#include "sims2/prepare_screen.hpp"
+#include "sims2/steam_guest.hpp"
+#include "macky/image_snapshot.hpp"
+#include "macky/game_sources.hpp"
 #include "sims2/shader_prep.hpp"
+#include "sims2/sources.hpp"
 #include "macky/boot_screen.hpp"
 #include "sims2/boot_style.hpp"
 
@@ -61,23 +71,25 @@ std::string GetHomeDir() {
     return home ? std::string(home) : "/tmp";
 }
 
+// The user's copy: SIMS2_GAME_DIR, then any EA App bottle, then any Steam library (sims2/sources.hpp,
+// docs/fuentes-del-juego.md). Discs are listed by DetectInstalls but hold no runnable game folder yet.
 std::string DetectUserGameRoot() {
-    if (const char* env_dir = std::getenv("SIMS2_GAME_DIR")) {
-        if (fs::exists(env_dir)) {
-            return env_dir;
-        }
-    }
-    const std::vector<std::string> candidates = {
-        "/Volumes/Teban SSD/Bottles/EA App/drive_c/Program Files/EA Games/The Sims 2 Ultimate Collection",
-        "/Volumes/Teban SSD/SteamLibrary/steamapps/common/The Sims 2 Legacy Collection",
-    };
-    for (const auto& c : candidates) {
-        std::error_code ec;
-        if (fs::exists(c, ec)) {
-            return c;
-        }
+    for (const auto& in : sims2::DetectInstalls()) {
+        if (in.kind != sims2::SourceKind::Disc) return in.game_root;
     }
     return {};
+}
+
+// Fallback executables when neither --exe nor launch.cfg exe= names one: the Steam copy's exe first,
+// then the EA App one (the order of the old hard-coded list).
+std::vector<std::string> DetectExeCandidates() {
+    std::vector<std::string> steam, ea;
+    for (const auto& in : sims2::DetectInstalls()) {
+        if (in.kind == sims2::SourceKind::Steam) steam.push_back(in.exe_path);
+        if (in.kind == sims2::SourceKind::EaApp) ea.push_back(in.exe_path);
+    }
+    steam.insert(steam.end(), ea.begin(), ea.end());
+    return steam;
 }
 
 // Optional per-user launch settings, so a double-clicked TheSims2.app finds the user's own
@@ -128,30 +140,10 @@ LaunchConfig ReadLaunchConfig(const std::string& path, const std::string& home) 
 }
 
 // Window size, which is also the virtual desktop the game sees (GetSystemMetrics, GetMonitorInfo,
-// IDirect3D9::GetAdapterDisplayMode / EnumAdapterModes): the Mac primary display's aspect ratio,
-// as large as fits in its usable area (below the menu bar, beside the Dock, room for the title
-// bar) and at most 1920 px wide so the 32-bit engine gets a mode it already knows how to budget.
-struct WindowSize {
-    uint32_t w, h;
-};
-
-WindowSize PickWindowSizeForPrimaryDisplay() {
-    constexpr int kTitleBar = 32;  // macOS window title bar, in points
-    constexpr double kMaxWidth = 1920.0;
-    SDL_DisplayMode dm{};
-    if (SDL_GetDesktopDisplayMode(0, &dm) != 0 || dm.w <= 0 || dm.h <= 0) {
-        return {macky::kDefaultDesktopWidth, macky::kDefaultDesktopHeight};
-    }
-    SDL_Rect usable{0, 0, dm.w, dm.h};
-    if (SDL_GetDisplayUsableBounds(0, &usable) != 0 || usable.w <= 0 || usable.h <= kTitleBar) {
-        usable = {0, 0, dm.w, dm.h + kTitleBar};
-    }
-    const double aspect = static_cast<double>(dm.w) / dm.h;
-    const double w = std::min({static_cast<double>(usable.w), kMaxWidth, (usable.h - kTitleBar) * aspect});
-    const long wi = std::max(1L, std::lround(w));
-    const long hi = std::max(1L, std::lround(w / aspect));
-    return {static_cast<uint32_t>(wi), static_cast<uint32_t>(hi)};
-}
+// IDirect3D9::GetAdapterDisplayMode / EnumAdapterModes): the aspect ratio of the display the window opens
+// on (macky::present::FitWindowToDisplay), as large as fits its usable area, at most 1920 px wide so the
+// 32-bit engine gets a mode it already knows how to budget. No bars: the back buffer has the window's shape.
+constexpr uint32_t kMaxWindowWidth = 1920;
 
 // The engine reopens at the resolution saved in userProps.xml (activeDeviceDisplayMode
 // "WxHxBPPxHz"). When the Mac's primary display changes (MacBook 16:10 -> external 16:9 monitor or
@@ -336,7 +328,10 @@ Viewport FitViewport(float win_w, float win_h, float game_w, float game_h) {
     return {(win_w - w) * 0.5f, (win_h - h) * 0.5f, w, h};
 }
 
-// Part of the game's back buffer that its window covers. Sims 2 sizes its window in 0x696200:
+// Part of the game's back buffer that its window covers. This rule is Sims 2's own, not Direct3D 9's: it is
+// the engine's window-fit code (0x696200; compare 0x696231, `lea edi,[eax-0xa]` at 0x696235 and 0x696244,
+// hard-coded 10 px against the work area from GetMonitorInfo), so the margin stays here and not in macky-core.
+// Sims 2 sizes its window in 0x696200:
 // when the requested size is >= the monitor work area it shrinks it to work area - 10 px and
 // centers it (`lea edi, [eax-0xa]` at 0x696235). The virtual desktop is the Mac window's size and
 // the engine runs at that same resolution, so its window ends up 10 px smaller while the
@@ -474,6 +469,15 @@ void RegSetDword(macky::HKEY hk, const char* name, macky::DWORD value) {
         sizeof(value));
 }
 
+// The game keeps user options in HKCU\Software\EA Games\The Sims 2; without persistence they
+// reset every launch. HKLM stays seeded each run (SeedSims2Registry); only HKCU is saved.
+void EnableSims2HkcuPersistence(const std::string& home) {
+    macky::Win32Registry::Instance().EnableHkcuPersistence(
+        home + "/Library/Application Support/MackyGames/TheSims2/registry_hkcu.json");
+    // Guest writes are written through already; this covers any exit path that runs atexit.
+    std::atexit([] { macky::Win32Registry::Instance().FlushHkcu(); });
+}
+
 void SeedSims2Registry(const std::string& game_root, bool is_uc, const sims2::RegistryLanguage& lang) {
     auto open_create = [](const std::string& subkey, macky::HKEY& out_hk) -> bool {
         macky::DWORD disp = 0;
@@ -587,6 +591,8 @@ int main(int argc, char** argv) {
     uint64_t max_steps_override = 0;
     std::string exe_override;
     std::string native_module; // macky_recomp output for this exe (AOT ARM64)
+    bool no_prepare = false;
+    bool coverage_cfg = false;
     bool no_native_module = false; // --no-native-module / --native-module none: interpreter only
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--smoke-test") == 0) {
@@ -600,6 +606,8 @@ int main(int argc, char** argv) {
         } else if (std::strcmp(argv[i], "--native-module") == 0 && i + 1 < argc) {
             native_module = argv[++i];
             if (native_module == "none") no_native_module = true; // control run: ignore native_module= of launch.cfg
+        } else if (std::strcmp(argv[i], "--no-prepare") == 0) {
+            no_prepare = true; // skip "Preparing the game" (same as MACKY_PREPARE=0)
         } else if (std::strcmp(argv[i], "--no-native-module") == 0) {
             no_native_module = true;
         } else if (std::strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
@@ -620,9 +628,9 @@ int main(int argc, char** argv) {
         dev_console_cfg = cfg.dev_console;
         if (!cfg.cache_url.empty()) cache_url = cfg.cache_url;
         semilla_url = cfg.semilla_url;
-        // coverage=1: record coverage without environment variables (the recorder reads MACKY_COVERAGE).
-        if (cfg.coverage && !std::getenv("MACKY_COVERAGE"))
-            ::setenv("MACKY_COVERAGE", (home + "/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg").c_str(), 1);
+        // coverage=1: record coverage without environment variables (the recorder reads MACKY_COVERAGE);
+        // the folder is per exe, so it is set once the exe is known (below).
+        coverage_cfg = cfg.coverage;
     }
 
     // Keep the last log lines in memory for Help > "Enviar datos de rendimiento..." (still forwards them).
@@ -656,16 +664,19 @@ int main(int argc, char** argv) {
         std::cout << "[TheSims2] idioma: " << lang_code << " (lcid 0x" << std::hex << sims2::RegistryFor(lang_code).lcid << std::dec << ")\n";
     }
 
-    const WindowSize win_size = PickWindowSizeForPrimaryDisplay();
+    // The window opens on the display under the mouse (else the primary one); its size follows that display.
+    const int open_display = macky::present::DisplayForNewWindow();
+    const macky::present::WindowSize win_size = macky::present::PickWindowSizeForDisplay(
+        open_display, kMaxWindowWidth, {macky::kDefaultDesktopWidth, macky::kDefaultDesktopHeight});
     const uint32_t kWidth = win_size.w;
     const uint32_t kHeight = win_size.h;
     macky::SetHostPrimaryDisplaySize(kWidth, kHeight);
-    std::cout << "[TheSims2] ventana y escritorio virtual: " << kWidth << "x" << kHeight << "\n";
+    std::cout << "[TheSims2] ventana y escritorio virtual: " << kWidth << "x" << kHeight << " (pantalla " << open_display << ")\n";
     SyncUserPropsDisplayMode(docs_dir + "/Config/userProps.xml", kWidth, kHeight);
     SDL_Window* window = SDL_CreateWindow(
         "The Sims 2 — MackyGames (Apple Silicon Metal)",
-        SDL_WINDOWPOS_CENTERED,
-        SDL_WINDOWPOS_CENTERED,
+        SDL_WINDOWPOS_CENTERED_DISPLAY(open_display),
+        SDL_WINDOWPOS_CENTERED_DISPLAY(open_display),
         kWidth,
         kHeight,
         SDL_WINDOW_METAL | SDL_WINDOW_ALLOW_HIGHDPI);
@@ -693,6 +704,7 @@ int main(int argc, char** argv) {
     const float kPxScale = static_cast<float>(kPxWidth) / static_cast<float>(kWidth);
     std::cout << "[TheSims2] backbuffer Metal: " << kPxWidth << "x" << kPxHeight << " px (escala " << kPxScale << "x)\n";
 
+    sims2::InstallPipelineProgressTitle(window); // pipelines n/N in the title while CreateDevice prepares them
     macky::IDirect3D9* d3d = macky::Direct3DCreate9(macky::D3D_SDK_VERSION);
     macky::D3DPRESENT_PARAMETERS pp{};
     pp.BackBufferWidth = kPxWidth;
@@ -732,6 +744,7 @@ int main(int argc, char** argv) {
         macky::Win32Vfs::Instance().SetGameRoot(game_root);
     }
     const bool is_uc = !game_root.empty() && fs::exists(game_root + "/Fun with Pets/SP9", ec);
+    EnableSims2HkcuPersistence(home);
     SeedSims2Registry(game_root, is_uc, sims2::RegistryFor(lang_code));
 
     ui_state.status = macky::L("sims2.boot.finding_game");
@@ -772,9 +785,16 @@ int main(int argc, char** argv) {
                     if (done != total && now - last_draw < std::chrono::milliseconds(33)) return;
                     last_draw = now;
                     SDL_PumpEvents(); // keep macOS from flagging the window as unresponsive
-                    ui_state.status = macky::L("sims2.boot.shaders_n", {st.translated_ok});
-                    ui_state.detail = macky::L("sims2.boot.shader_script", {done, total});
-                    ui_state.progress = 0.20f + 0.35f * (total ? static_cast<float>(done) / total : 1.0f);
+                    // Reading scripts (Sims 2) first, then macky::prep translates: its progress arrives only
+                    // when the step is slow enough to deserve the screen (macky::prep::ScreenRule).
+                    if (st.preparing) {
+                        ui_state.status = macky::L("sims2.boot.shaders_n", {done});
+                        ui_state.progress = 0.27f + 0.28f * (total ? static_cast<float>(done) / total : 1.0f);
+                    } else {
+                        ui_state.status = macky::L("sims2.boot.shaders_n", {st.translated_ok});
+                        ui_state.detail = macky::L("sims2.boot.shader_script", {done, total});
+                        ui_state.progress = 0.20f + 0.07f * (total ? static_cast<float>(done) / total : 1.0f);
+                    }
                     DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, ui_state);
                 });
         }
@@ -789,10 +809,7 @@ int main(int argc, char** argv) {
     if (!exe_override.empty() && fs::exists(exe_override, ec)) {
         exe_path = exe_override;
     } else {
-        const std::vector<std::string> exe_candidates = {
-            "/Volumes/Teban SSD/SteamLibrary/steamapps/common/The Sims 2 Legacy Collection/EP9/TSBin/Sims2EP9.exe",
-            "/Volumes/Teban SSD/Bottles/EA App/drive_c/Program Files/EA Games/The Sims 2 Ultimate Collection/Fun with Pets/SP9/TSBin/Sims2EP9.exe",
-        };
+        const std::vector<std::string> exe_candidates = DetectExeCandidates();
         for (const auto& c : exe_candidates) {
             if (fs::exists(c, ec)) {
                 exe_path = c;
@@ -801,11 +818,60 @@ int main(int argc, char** argv) {
         }
     }
 
+    // Which copy this exe is (sims2/sources.hpp, by SHA-256): coverage map and native module are per exe, and
+    // the Steam copy runs with its own data root and the Steam client bridge (sims2/steam_guest.hpp).
+    const std::string state_dir = home + "/Library/Application Support/MackyGames/TheSims2";
+    std::string exe_sha256;
+    bool steam_exe = false;
+    if (!exe_path.empty()) {
+        const auto info = macky::sources::InspectExe(exe_path);
+        exe_sha256 = info.ok ? info.sha256 : std::string();
+        const sims2::KnownExe* known = exe_sha256.empty() ? nullptr : sims2::FindKnownExe(exe_sha256);
+        steam_exe = known && known->kind == sims2::SourceKind::Steam;
+        if (steam_exe) {
+            // Its own copy's data: <root>/EP9/TSBin/Sims2EP9.exe -> <root>, Legacy layout.
+            const std::string steam_root = fs::path(exe_path).parent_path().parent_path().parent_path().string();
+            if (steam_root != game_root) {
+                std::cout << "[TheSims2] exe de Steam: datos de su propia copia " << steam_root << "\n";
+                macky::Win32Vfs::Instance().SetGameRoot(steam_root);
+                SeedSims2Registry(steam_root, false, sims2::RegistryFor(lang_code));
+            }
+        }
+    }
+    const std::string coverage_dir = state_dir + "/" + sims2::CoverageDirName(exe_sha256);
+    if (coverage_cfg && !std::getenv("MACKY_COVERAGE")) ::setenv("MACKY_COVERAGE", coverage_dir.c_str(), 1);
+
+    // "Preparing the game" (prepare_screen.cpp): module for this exe, built locally from the bundle's coverage.
+    // An explicit --native-module / native_module= path wins and skips it.
+    if (!exe_path.empty() && native_module.empty() && !no_native_module && !no_prepare) {
+        sims2::PrepareParams pp;
+        pp.exe_path = exe_path;
+        pp.state_dir = state_dir;
+        pp.local_coverage_dir = coverage_dir;
+        pp.module_path = state_dir + "/" + sims2::NativeModuleName(exe_sha256);
+        if (steam_exe) pp.image_snapshot = macky::DecryptedSnapshotPath(state_dir, exe_sha256);
+        pp.draw = [&](const macky::boot_screen::State& st) { DrawUiFrame(device, ui_tex, kPxWidth, kPxHeight, kPxScale, st); };
+        const sims2::PrepareOutcome po = sims2::PrepareGame(pp);
+        native_module = po.native_module;
+        if (po.quit) {
+            SDL_EnableScreenSaver();
+            SDL_Quit();
+            return 0;
+        }
+    }
+
     std::string hybrid_summary = macky::L("sims2.hybrid.no_exe");
     bool hybrid_clean_exit = false; // the game quit by itself (ExitProcess from its own menu)
     if (!exe_path.empty()) {
         std::atomic<bool> hybrid_done{false};
         std::mutex frame_mutex;
+        // Presentation (macky::present::DirectPresent): normal play presents the game's back buffer straight to
+        // the window's CAMetalLayer on the GPU and the host draws only the loading screen; MACKY_PRESENT_CPU=1
+        // or no layer: the frame is read back to the CPU by SetPresentFrameCallback and redrawn by the host.
+        macky::present::DirectPresent presenter(window);
+        const bool direct_present = presenter.Direct();
+        std::cout << "[TheSims2] presentacion: " << (direct_present ? "directa en la CAMetalLayer (GPU)" : "copia a CPU (MACKY_PRESENT_CPU)") << "\n";
+        // CPU path only.
         std::vector<uint32_t> live_pixels;
         uint32_t live_w = 0, live_h = 0;
         std::atomic<uint64_t> live_frame_seq{0};
@@ -839,7 +905,7 @@ int main(int argc, char** argv) {
             dg.exe_path = exe_path;
             dg.shader_cache_dir = app_support_dir + "/shader_cache";
             const char* cov_env = std::getenv("MACKY_COVERAGE");
-            dg.coverage_dir = (cov_env && *cov_env) ? cov_env : home + "/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg";
+            dg.coverage_dir = (cov_env && *cov_env) ? cov_env : coverage_dir;
             dg.extra_info = {{"game", "sims2-mac"}};
             macky::diag::Install(dg);
         }
@@ -853,7 +919,7 @@ int main(int argc, char** argv) {
             t.state_dir = home + "/Library/Application Support/MackyGames/TheSims2";
             t.shader_cache_dir = app_support_dir + "/shader_cache";
             const char* cov_env = std::getenv("MACKY_COVERAGE");
-            t.coverage_dir = (cov_env && *cov_env) ? cov_env : t.state_dir + "/coverage-rld-s2mg";
+            t.coverage_dir = (cov_env && *cov_env) ? cov_env : coverage_dir;
             t.endpoint_url = cache_url;
             t.seed_public_key_hex = kSeedPublicKeyHex;
             // {game_id} and {exe_sha256} are filled in by Install once the exe hash is known.
@@ -871,26 +937,54 @@ int main(int argc, char** argv) {
                 boot_phase.store(1, std::memory_order_release);
                 macky::X86HybridExecutor exec;
                 active_exec.store(&exec, std::memory_order_release);
-                exec.SetCacheDirectory(app_support_dir + "/code_cache");
-                exec.SetGuestModulePath(is_uc ? "C:\\Fun with Pets\\SP9\\TSBin\\Sims2EP9.exe"
-                                              : "C:\\EP9\\TSBin\\Sims2EP9.exe");
-                exec.SetPresentFrameCallback([&](uint32_t w, uint32_t h, const uint32_t* bgra) {
-                    {
-                        std::lock_guard<std::mutex> lock(frame_mutex);
-                        live_w = w;
-                        live_h = h;
-                        live_pixels.assign(bgra, bgra + static_cast<size_t>(w) * h);
-                    }
-                    const uint64_t seq = live_frame_seq.fetch_add(1, std::memory_order_release) + 1;
-                    if (skip_intro && (seq == 3 || seq == 12 || seq == 25)) {
-                        exec.PostHostWindowEvent(0x0100u, 0x20u, 0x00390001u); // WM_KEYDOWN VK_SPACE
-                        exec.PostHostWindowEvent(0x0101u, 0x20u, 0xC0390001u); // WM_KEYUP VK_SPACE
-                    }
+                // The old raw dump of a rewritten .text (code_cache/cache_0x<base>.bin) is not written for the
+                // Steam copy: its decrypted code has one place on this Mac, the 0600 snapshot of steam_guest.hpp.
+                if (!steam_exe) exec.SetCacheDirectory(app_support_dir + "/code_cache");
+                // The Steam exe always runs over its own Legacy-layout copy (steam_api.dll sits next to it).
+                exec.SetGuestModulePath(is_uc && !steam_exe ? "C:\\Fun with Pets\\SP9\\TSBin\\Sims2EP9.exe"
+                                                            : "C:\\EP9\\TSBin\\Sims2EP9.exe");
+                // Live play: the virtual clock follows real time (macky-core ClockPolicy::kWallSync).
+                // With the deterministic clock the EA logo movie, its audio and the intro timers
+                // (0x5afc9a, 0x5af72a via 0xeb90ab) ran at steps/1000 = 0.64-0.77x of real time
+                // while the loader kept the virtual CPU busy. MACKY_CLOCK=det restores the
+                // reproducible clock for debugging.
+                exec.SetClockPolicy(macky::X86HybridExecutor::ClockPolicy::kWallSync);
+                // Mac delete key: Backspace in text controls, Delete (sell the held object) elsewhere.
+                exec.SetHostInputFilter([filter = sims2::DeleteKeyFilter{}](macky::X86HybridExecutor& e,
+                                                                           macky::X86HybridExecutor::HostWindowEvent& ev) mutable {
+                    filter.Apply([&e](uint32_t va, uint32_t& out) { return e.ReadGuestU32(va, out); }, ev.message,
+                                 ev.wparam, ev.lparam);
                 });
+                if (presenter.Attach(exec)) {
+                    // Crop the engine's 10 px work-area margin (right and bottom, clear colour 0x404080, see
+                    // GameContentSize / 0x696235) so the client area fills the window.
+                    const GameContent gc = GameContentSize(kWidth, kHeight, kWidth, kHeight);
+                    exec.SetPresentSourceRect(0, 0, static_cast<int32_t>(gc.w), static_cast<int32_t>(gc.h));
+                } else {
+                    exec.SetPresentFrameCallback([&](uint32_t w, uint32_t h, const uint32_t* bgra) {
+                        {
+                            std::lock_guard<std::mutex> lock(frame_mutex);
+                            live_w = w;
+                            live_h = h;
+                            live_pixels.assign(bgra, bgra + static_cast<size_t>(w) * h);
+                        }
+                        const uint64_t seq = live_frame_seq.fetch_add(1, std::memory_order_release) + 1;
+                        if (skip_intro && (seq == 3 || seq == 12 || seq == 25)) {
+                            exec.PostHostWindowEvent(0x0100u, 0x20u, 0x00390001u); // WM_KEYDOWN VK_SPACE
+                            exec.PostHostWindowEvent(0x0101u, 0x20u, 0xC0390001u); // WM_KEYUP VK_SPACE
+                        }
+                    });
+                }
                 // 1.75 GB of guest address space (a Large Address Aware 32-bit process has 2+ GB);
                 // it stays below the import trampolines (0x7F000000) and the TEB.
                 if (exec.LoadPe(pe, 0x70000000u)) {
                     boot_phase.store(2, std::memory_order_release);
+                    if (steam_exe) {
+                        sims2::SteamGuestSetup sg;
+                        sg.state_dir = state_dir;
+                        sg.exe_sha256 = exe_sha256;
+                        std::cout << "[TheSims2] Steam: " << sims2::PrepareSteamGuest(exec, sg).note << "\n";
+                    }
                     // Interactive play has no step limit: the app only closes when the game exits
                     // or the user quits. --smoke-test keeps a short run; --max-steps N wins over both.
                     const uint64_t step_budget = max_steps_override > 0 ? max_steps_override
@@ -937,6 +1031,7 @@ int main(int argc, char** argv) {
         // Keyboard: macky::win32kbd maps SDL scancodes (HID usages) to VK/scancode/lParam like
         // Windows and turns SDL text into WM_CHAR in cp1252 (see macky/win32_keyboard.hpp).
         macky::win32kbd::HostKeyboard host_kbd;
+        host_kbd.SetProfile(macky::win32kbd::KeyboardProfile::Sims2Mac()); // Aspyr key messages + Cmd as Ctrl, Cmd+Shift+Z redo
         std::vector<macky::win32kbd::PostedMessage> kbd_out;
         auto sync_lock_toggles = [&](macky::X86HybridExecutor* ex) {
             const SDL_Keymod mods = SDL_GetModState();
@@ -947,6 +1042,10 @@ int main(int argc, char** argv) {
         macky::IDirect3DTexture9* game_tex = nullptr;
         uint32_t game_tex_w = 0, game_tex_h = 0;
         uint64_t uploaded_seq = 0;
+        // --skip-intro with direct presentation: Space after this many drawn Presents (the CPU path counts
+        // frames read back every 33 ms, about every second Present at 60 Hz: 3, 12, 25 there are 6, 24, 50 here).
+        constexpr uint64_t kSkipIntroAt[3] = {6, 24, 50};
+        size_t next_skip = 0;
         bool left_is_right = false; // current left-button press is a Ctrl+click standing in for the right button
         float wheel_accum = 0.0f;   // fractional WHEEL_DELTA units not yet sent
         const auto worker_start = std::chrono::steady_clock::now();
@@ -970,8 +1069,89 @@ int main(int argc, char** argv) {
         }
         size_t next_autoclick = 0;
 
+        // Closing (red button, Cmd+Q, app menu "Salir": SDL reports all three as SDL_QUIT). The game decides, as on
+        // Windows: every request posts WM_CLOSE (0x10) to its window, even when it is slow; its wndproc
+        // (0x6973d0 -> 0x696350) raises CanvasCloseEvent and the game's own quit dialog answers; with no listener it
+        // hides the window and quits by itself. Nothing that could lose a save is forced without the user: if the game
+        // stops reading messages for 10 s after the close (MessagePumpCount frozen), or the user insists, a native dialog asks ("seguir esperando"
+        // by default / "cerrar sin guardar"). Only SIGTERM/SIGINT or that answer force the stop; always flushing first.
+        macky::InstallTerminationSignals();
+        macky::CloseRequestPolicy close_policy;
+        const auto close_t0 = std::chrono::steady_clock::now();
+        auto now_ms = [&]() {
+            return static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - close_t0).count());
+        };
+        bool force_pending = false;           // stop wanted but the executor does not exist yet
+        uint64_t force_deadline_ms = 0;       // after this, a stop the guest never honors ends the process
+        std::unique_ptr<macky::NativeAlertSession> close_dialog;  // non-blocking: the game keeps running behind it
+        auto force_quit = [&](const char* why) {
+            std::cerr << "[TheSims2] cierre forzado: " << why << "\n";
+            macky::Win32Registry::Instance().FlushHkcu();
+            close_dialog.reset();
+            user_quit = true;
+            force_pending = true;
+            force_deadline_ms = now_ms() + 15000;
+        };
+        auto open_close_dialog = [&]() {
+            std::cerr << "[TheSims2] el juego no atiende el cierre: preguntando al usuario\n";
+            macky::MsgBoxSpec spec;
+            spec.buttons = {{macky::kIdCancel, nullptr, false}, {macky::kIdAbort, nullptr, true}};
+            const std::string wait_label = macky::L("macky.close.wait");
+            const std::string force_label = macky::L("macky.close.force");
+            spec.buttons[0].label = wait_label.c_str();
+            spec.buttons[1].label = force_label.c_str();
+            spec.default_index = 0;           // the safe option
+            spec.escape_id = macky::kIdCancel; // Esc = keep waiting
+            spec.icon = macky::MsgBoxIcon::Warning;
+            close_dialog = std::make_unique<macky::NativeAlertSession>(
+                macky::L("macky.close.body"), macky::L("macky.close.title", {std::string("The Sims 2")}), spec);
+        };
+        auto handle_close_action = [&](macky::CloseRequestPolicy::Action a, macky::X86HybridExecutor* ex, const char* why) {
+            using Act = macky::CloseRequestPolicy::Action;
+            if (a == Act::ForceQuit) {
+                force_quit(why);
+            } else if (a == Act::AskUser) {
+                open_close_dialog();
+            } else if (a == Act::DismissAsk) {
+                std::cerr << "[TheSims2] el juego volvio a leer mensajes: se cierra la pregunta sin forzar\n";
+                close_dialog.reset();
+                SDL_FlushEvent(SDL_QUIT);
+            } else if (a == Act::PostClose && ex) {
+                std::cerr << "[TheSims2] cierre pedido: WM_CLOSE al juego\n";
+                ex->PostHostWindowEvent(macky::kWmClose, 0u, 0u);
+            }
+        };
+
         while (!hybrid_done.load()) {
             cursor.Update();
+            {
+                auto* cex = active_exec.load(std::memory_order_acquire);
+                const uint64_t pump = cex ? cex->MessagePumpCount() : 0;
+                if (macky::TerminationRequested()) {
+                    handle_close_action(close_policy.OnSignal(), cex, "senal del sistema");
+                } else {
+                    handle_close_action(close_policy.Tick(now_ms(), pump), cex, "");
+                }
+                if (close_dialog) {
+                    const int answer = close_dialog->Poll();
+                    if (answer != 0) {
+                        close_dialog.reset();
+                        SDL_FlushEvent(SDL_QUIT); // clicks made while the dialog was open are not new requests
+                        handle_close_action(close_policy.OnDialogAnswer(now_ms(), answer == macky::kIdAbort, hybrid_done.load()),
+                                            cex, "el usuario eligio cerrar sin guardar");
+                    }
+                }
+                if (force_pending && cex) {
+                    cex->RequestStop();
+                    force_pending = false;
+                }
+                if (force_deadline_ms != 0 && now_ms() > force_deadline_ms) {
+                    std::cerr << "[TheSims2] el emulador no se detuvo en 15 s, salida inmediata\n";
+                    macky::Win32Registry::Instance().FlushHkcu();
+                    std::_Exit(0);
+                }
+            }
             if (next_autoclick < autoclicks.size()) {
                 if (auto* ex = active_exec.load(std::memory_order_acquire)) {
                     const AutoClick& c = autoclicks[next_autoclick];
@@ -986,10 +1166,13 @@ int main(int argc, char** argv) {
                 }
             }
             SDL_Event event{};
-            while (SDL_PollEvent(&event)) {
+            // With the close dialog open its modal session reads the events: SDL must not take them.
+            while (!close_dialog && SDL_PollEvent(&event)) {
                 auto* ex = active_exec.load(std::memory_order_acquire);
                 if (event.type == SDL_QUIT) {
-                    if (ex) ex->RequestStop();
+                    // No executor yet (still loading): nothing for the game to decide, the stop is immediate.
+                    const auto act = ex ? close_policy.OnCloseRequest(now_ms(), ex->MessagePumpCount()) : close_policy.OnSignal();
+                    handle_close_action(act, ex, "cierre durante la carga");
                     break;
                 } else if (ex && (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP)) {
                     kbd_out.clear();
@@ -1014,11 +1197,20 @@ int main(int argc, char** argv) {
                         sync_lock_toggles(ex);
                     }
                     ex->PostHostWindowEvent(0x001Cu, gained ? 1u : 0u, 0u);
+                } else if (ex && event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_LEAVE) {
+                    // The pointer left the window: the TrackMouseEvent shim turns this into the WM_MOUSELEAVE
+                    // the game asked for (0x694fbe), once per request (see x86_shims_win32_wnd.hpp).
+                    ex->PostHostWindowEvent(0x02A3u, 0u, 0u);
                 } else if (ex && (event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEBUTTONDOWN ||
                                   event.type == SDL_MOUSEBUTTONUP || event.type == SDL_MOUSEWHEEL)) {
                     // Game client coordinates: the part of the frame the game's window covers.
-                    const uint32_t fw = game_tex_w ? game_tex_w : 800u;
-                    const uint32_t fh = game_tex_h ? game_tex_h : 600u;
+                    // Size of the game's back buffer: the last Present's (direct path) or the uploaded texture's.
+                    uint32_t fw = game_tex_w ? game_tex_w : 800u;
+                    uint32_t fh = game_tex_h ? game_tex_h : 600u;
+                    if (direct_present) {
+                        fw = presenter.FrameWidth() ? presenter.FrameWidth() : kWidth; // before the first Present the game's desktop is the window
+                        fh = presenter.FrameHeight() ? presenter.FrameHeight() : kHeight;
+                    }
                     const GameContent gc = GameContentSize(fw, fh, kWidth, kHeight);
                     const uint32_t gw = gc.w;
                     const uint32_t gh = gc.h;
@@ -1026,7 +1218,11 @@ int main(int argc, char** argv) {
                     // them through the same viewport we draw.
                     int win_w = 0, win_h = 0;
                     SDL_GetWindowSize(window, &win_w, &win_h);
-                    const Viewport vp = GameViewport(static_cast<float>(win_w), static_cast<float>(win_h), gc, fw, fh);
+                    // Direct path: the GPU stretches the whole back buffer over the whole drawable, so the
+                    // viewport is the window and a point maps by the full back buffer size (not the client area).
+                    const bool direct_live = direct_present && presenter.GameOnScreen();
+                    const Viewport vp = direct_live ? Viewport{0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h)}
+                                                    : GameViewport(static_cast<float>(win_w), static_cast<float>(win_h), gc, fw, fh);
                     float mx = 0.0f, my = 0.0f;
                     if (event.type == SDL_MOUSEMOTION) {
                         mx = static_cast<float>(event.motion.x);
@@ -1042,8 +1238,11 @@ int main(int argc, char** argv) {
                     if (!inside && (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEWHEEL)) {
                         continue; // clicks and scrolls on the black bars don't reach the game
                     }
-                    const uint32_t gx = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((mx - vp.x) * gw / vp.w), 0, static_cast<int>(gw - 1)));
-                    const uint32_t gy = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((my - vp.y) * gh / vp.h), 0, static_cast<int>(gh - 1)));
+                    uint32_t gx = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((mx - vp.x) * gw / vp.w), 0, static_cast<int>(gw - 1)));
+                    uint32_t gy = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((my - vp.y) * gh / vp.h), 0, static_cast<int>(gh - 1)));
+                    if (direct_live) {
+                        macky::present::MapWindowPointToGame(mx, my, static_cast<float>(win_w), static_cast<float>(win_h), fw, fh, gw, gh, gx, gy);
+                    }
                     const uint32_t lp = (gy << 16) | (gx & 0xFFFFu);
                     const uint32_t held = SDL_GetMouseState(nullptr, nullptr);
                     if (event.type == SDL_MOUSEMOTION) {
@@ -1087,8 +1286,19 @@ int main(int argc, char** argv) {
                 }
             }
 
+            if (direct_present) {
+                if (auto* ex = active_exec.load(std::memory_order_acquire)) {
+                    // From the first drawn frame the game owns the layer: the host never presents there again.
+                    presenter.Update(ex);
+                    if (skip_intro && next_skip < 3 && presenter.DrawnPresents() >= kSkipIntroAt[next_skip]) {
+                        ex->PostHostWindowEvent(0x0100u, 0x20u, 0x00390001u); // WM_KEYDOWN VK_SPACE
+                        ex->PostHostWindowEvent(0x0101u, 0x20u, 0xC0390001u); // WM_KEYUP VK_SPACE
+                        ++next_skip;
+                    }
+                }
+            }
             const uint64_t seq = live_frame_seq.load(std::memory_order_acquire);
-            if (seq != uploaded_seq) {
+            if (!direct_present && seq != uploaded_seq) {
                 std::lock_guard<std::mutex> lock(frame_mutex);
                 if (live_w > 0 && live_h > 0 && live_pixels.size() == static_cast<size_t>(live_w) * live_h) {
                     if (!game_tex || game_tex_w != live_w || game_tex_h != live_h) {
@@ -1114,7 +1324,9 @@ int main(int argc, char** argv) {
                 }
             }
 
-            if (game_tex) {
+            if (direct_present && presenter.GameOnScreen()) {
+                // Nothing to draw: the game presents on its own thread.
+            } else if (game_tex) {
                 // Back buffer is kPxWidth x kPxHeight pixels; keep the aspect ratio of the game's
                 // client area inside it and show only that area of the frame.
                 const GameContent gc = GameContentSize(game_tex_w, game_tex_h, kWidth, kHeight);
@@ -1145,6 +1357,7 @@ int main(int argc, char** argv) {
             }
             SDL_Delay(16);
         }
+        close_dialog.reset(); // the game ended while the question was open: nothing left to ask
         worker.join();
         cursor.Reset();
         if (game_tex) game_tex->Release();
@@ -1168,14 +1381,20 @@ int main(int argc, char** argv) {
 
     // The status screen stays only to show an error. Quitting from the game's menu closes the app,
     // as on Windows, and so does a --max-steps measurement run.
-    bool running = !(hybrid_clean_exit || max_steps_override > 0);
+    bool running = !(hybrid_clean_exit || max_steps_override > 0 || user_quit);
     int frames = 0;
     while (running) {
+        if (macky::TerminationRequested()) { // SIGTERM/SIGINT: flush and close
+            running = false;
+            user_quit = true;
+            macky::Win32Registry::Instance().FlushHkcu();
+        }
         SDL_Event event{};
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_QUIT ||
                 (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)) {
                 running = false;
+                macky::Win32Registry::Instance().FlushHkcu();
                 if (event.type == SDL_QUIT) user_quit = true;
             }
         }
@@ -1193,6 +1412,7 @@ int main(int argc, char** argv) {
     SDL_DestroyWindow(window);
     SDL_EnableScreenSaver();
     SDL_Quit();
+    macky::Win32Registry::Instance().FlushHkcu();
     if (hybrid_clean_exit || user_quit) macky::shared_cache::MarkCleanExit(); // the exit hook uploads after the coverage map is written
     return 0;
 }
