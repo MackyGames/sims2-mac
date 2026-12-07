@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstdio>
 #include <map>
+#include <vector>
 
 using namespace sims2;
 
@@ -64,8 +65,43 @@ int main() {
     assert(GameKeyFocus(read) == KeyFocus::kUnknown);
     assert(down() == back_down && up() == back_up);
     mem[mgr] = 0x12127B0;
+    // Cmd+A: Ctrl+Home, then Ctrl+Shift+End, only when GZWinTextEdit has the focus.
+    {
+        const auto seq = SelectAllSequence();
+        assert(seq.size() == 6);
+        auto run = [&](SelectAllFilter& sa) {
+            std::vector<KeyMessage> got;
+            for (KeyMessage m : seq) {
+                sa.Apply(read, m.message, m.wparam, m.lparam);
+                got.push_back(m);
+            }
+            return got;
+        };
+        auto same = [](const KeyMessage& a, uint32_t msg, uint32_t wp, uint32_t lp) {
+            return a.message == msg && a.wparam == wp && a.lparam == lp;
+        };
+        mem[mgr + 0x34] = win; mem[mgr + 0x40] = 0;
+        mem[vt + 0x25C] = 0x711BF3;
+        SelectAllFilter sa;
+        assert(TextEditHasFocus(read));
+        auto got = run(sa);
+        assert(same(got[0], 0x100, 0x24, 0x01470001) && same(got[1], 0x101, 0x24, 0xC1470001));
+        assert(same(got[2], 0x100, 0x10, 0x002A0001) && same(got[3], 0x100, 0x23, 0x014F0001));
+        assert(same(got[4], 0x101, 0x23, 0xC14F0001) && same(got[5], 0x101, 0x10, 0xC02A0001));
+        // The other text control keeps no selection, and any other window: nothing reaches the game.
+        for (uint32_t handler : {0x729567u, 0x488E77u}) {
+            mem[vt + 0x25C] = handler;
+            assert(!TextEditHasFocus(read));
+            for (const auto& m : run(sa)) assert(same(m, 0, 0, 0));
+        }
+        // Real key messages pass untouched.
+        uint32_t msg = 0x100, wp = 'A', lp = 0x001E0001;
+        sa.Apply(read, msg, wp, lp);
+        assert(msg == 0x100 && wp == 'A' && lp == 0x001E0001);
+    }
     mem[0x10002100] = 0x10002000; mem[0x10002104] = 1; // a loop in the bucket ends
     assert(GameKeyFocus(read) == KeyFocus::kUnknown);
+    assert(!TextEditHasFocus(read));
     std::printf("[test_delete_key] OK\n");
     return 0;
 }

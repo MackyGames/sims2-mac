@@ -961,10 +961,12 @@ int main(int argc, char** argv) {
                 // reproducible clock for debugging.
                 exec.SetClockPolicy(macky::X86HybridExecutor::ClockPolicy::kWallSync);
                 // Mac delete key: Backspace in text controls, Delete (sell the held object) elsewhere.
-                exec.SetHostInputFilter([filter = sims2::DeleteKeyFilter{}](macky::X86HybridExecutor& e,
-                                                                           macky::X86HybridExecutor::HostWindowEvent& ev) mutable {
-                    filter.Apply([&e](uint32_t va, uint32_t& out) { return e.ReadGuestU32(va, out); }, ev.message,
-                                 ev.wparam, ev.lparam);
+                // Cmd+A: "select all" in the game's text field (sims2::SelectAllFilter).
+                exec.SetHostInputFilter([filter = sims2::DeleteKeyFilter{}, select_all = sims2::SelectAllFilter{}](
+                                            macky::X86HybridExecutor& e, macky::X86HybridExecutor::HostWindowEvent& ev) mutable {
+                    const sims2::ReadU32 read = [&e](uint32_t va, uint32_t& out) { return e.ReadGuestU32(va, out); };
+                    select_all.Apply(read, ev.message, ev.wparam, ev.lparam);
+                    filter.Apply(read, ev.message, ev.wparam, ev.lparam);
                 });
                 if (presenter.Attach(exec)) {
                     // Crop the engine's 10 px work-area margin (right and bottom, clear colour 0x404080, see
@@ -1193,6 +1195,19 @@ int main(int argc, char** argv) {
                     kbd_out.clear();
                     host_kbd.OnKey(static_cast<unsigned>(event.key.keysym.scancode), event.type == SDL_KEYDOWN,
                                    event.key.repeat != 0, kbd_out);
+                    // Cmd+A (Cmd alone, as the guest's Ctrl): the game has no select all, so its A key goes
+                    // away and the host posts the steps that select the text (sims2::SelectAllSequence).
+                    const SDL_Keymod mods = SDL_GetModState();
+                    if (event.key.keysym.scancode == SDL_SCANCODE_A && host_kbd.profile().cmd_as_ctrl &&
+                        (mods & KMOD_GUI) && !(mods & (KMOD_SHIFT | KMOD_ALT | KMOD_CTRL))) {
+                        kbd_out.erase(std::remove_if(kbd_out.begin(), kbd_out.end(), [](const auto& m) {
+                                          return (m.message == 0x0100u || m.message == 0x0101u) && m.wparam == 'A';
+                                      }), kbd_out.end());
+                        if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
+                            for (const auto& m : sims2::SelectAllSequence())
+                                kbd_out.push_back({m.message, m.wparam, m.lparam});
+                        }
+                    }
                     for (const auto& m : kbd_out) ex->PostHostWindowEvent(m.message, m.wparam, m.lparam);
                     sync_lock_toggles(ex);
                 } else if (ex && event.type == SDL_TEXTINPUT) {
@@ -1233,8 +1248,11 @@ int main(int argc, char** argv) {
                     // them through the same viewport we draw.
                     int win_w = 0, win_h = 0;
                     SDL_GetWindowSize(window, &win_w, &win_h);
-                    // Direct path: the GPU stretches the whole back buffer over the whole drawable, so the
-                    // viewport is the window and a point maps by the full back buffer size (not the client area).
+                    // Direct path: the GPU stretches the presented part of the back buffer over the whole
+                    // drawable, so the viewport is the window. That part is the source rect set at attach
+                    // (the client area, without the engine's 10 px margin), not the whole back buffer:
+                    // mapping by the back buffer put the hit point up to 10 px below the pointer, worst at
+                    // the bottom and right edges (the family name field sat 10 pt above its picture).
                     const bool direct_live = direct_present && presenter.GameOnScreen();
                     const Viewport vp = direct_live ? Viewport{0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h)}
                                                     : GameViewport(static_cast<float>(win_w), static_cast<float>(win_h), gc, fw, fh);
@@ -1256,7 +1274,13 @@ int main(int argc, char** argv) {
                     uint32_t gx = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((mx - vp.x) * gw / vp.w), 0, static_cast<int>(gw - 1)));
                     uint32_t gy = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((my - vp.y) * gh / vp.h), 0, static_cast<int>(gh - 1)));
                     if (direct_live) {
-                        macky::present::MapWindowPointToGame(mx, my, static_cast<float>(win_w), static_cast<float>(win_h), fw, fh, gw, gh, gx, gy);
+                        uint32_t shown_w = fw, shown_h = fh;
+                        int32_t src[4] = {};
+                        if (ex->PresentSourceRect(src) && src[0] == 0 && src[1] == 0 && src[2] > 0 && src[3] > 0) {
+                            shown_w = std::min(fw, static_cast<uint32_t>(src[2]));
+                            shown_h = std::min(fh, static_cast<uint32_t>(src[3]));
+                        }
+                        macky::present::MapWindowPointToGame(mx, my, static_cast<float>(win_w), static_cast<float>(win_h), shown_w, shown_h, gw, gh, gx, gy);
                     }
                     const uint32_t lp = (gy << 16) | (gx & 0xFFFFu);
                     const uint32_t held = SDL_GetMouseState(nullptr, nullptr);
