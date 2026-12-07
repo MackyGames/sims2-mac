@@ -505,6 +505,10 @@ void SeedSims2Registry(const std::string& game_root, bool is_uc, const sims2::Re
         RegSetSz(hk, "Language", lang.language);
         RegSetSz(hk, "Locale", lang.locale);
         RegSetSz(hk, "Suppression Exe", "");
+        // Same value as a real Ultimate Collection install (EA App bottle). The engine (vtable
+        // 0x12df270 -> 0x10a0ac0) maps only regional SKUs ("14917", "14917HU", "14917TH",
+        // "MXHG...") to codes 1..7; anything else, this one included, gives 0 like a missing value.
+        RegSetSz(hk, "Region", "14726");
         RegSetSz(hk, "EPsInstalled",
                  "Sims2EP1.exe,Sims2EP2.exe,Sims2EP3.exe,Sims2SP1.exe,Sims2SP2.exe,"
                  "Sims2EP4.exe,Sims2EP5.exe,Sims2SP4.exe,Sims2SP5.exe,Sims2EP6.exe,"
