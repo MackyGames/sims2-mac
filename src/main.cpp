@@ -1018,7 +1018,11 @@ int main(int argc, char** argv) {
                         if (exec.LiftedFunctionCount() > 0) {
                             const auto& ls = exec.GetLiftedStats();
                             std::cout << " | native_calls=" << ls.native_calls << " interp_fallbacks=" << ls.interp_handoffs
-                                      << " import_calls=" << ls.import_calls << " interp_steps=" << ls.interp_steps;
+                                      << " import_calls=" << ls.import_calls << " interp_steps=" << ls.interp_steps
+                                      // Lifted frames the guest left without RET: by return (cheap) / by host C++ throw.
+                                      << " abandon_ret=" << ls.abandon_returns << " abandon_throw=" << ls.abandon_throws
+                                      << " outer_ret=" << ls.outer_returns << " outer_throw=" << ls.outer_throws
+                                      << " lifted_unwind_throw=" << ls.unwind_throws;
                         }
                         std::cout << "\n";
                     }
