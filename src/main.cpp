@@ -479,6 +479,9 @@ void EnableSims2HkcuPersistence(const std::string& home) {
 }
 
 void SeedSims2Registry(const std::string& game_root, bool is_uc, const sims2::RegistryLanguage& lang) {
+    // Absent on a real install too: 0xeff200 only opens it to read StagingDir (AGENTS.md, Hallazgos,
+    // "Registro Region y The Sims 2 SE"). Declared so the dev console does not list it as pending.
+    macky::Win32Registry::Instance().ExpectAbsent("HKLM\\SOFTWARE\\EA GAMES\\The Sims 2 SE");
     auto open_create = [](const std::string& subkey, macky::HKEY& out_hk) -> bool {
         macky::DWORD disp = 0;
         return macky::RegCreateKeyExA(
