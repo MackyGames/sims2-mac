@@ -883,6 +883,9 @@ int main(int argc, char** argv) {
             macky::devconsole::Options dc;
             dc.app_name = "The Sims 2";
             dc.enabled_by_config = dev_console_cfg;
+            // The game paces Present at a fixed 60 Hz: budget against that, not the display refresh
+            // (0 = MainDisplayRefreshHz, so a 120 Hz ProMotion screen would flag every frame as late).
+            dc.frame_budget_ms = 1000.0 / 60.0;
             dc.probe = [&active_exec]() {
                 macky::devconsole::ProbeSample p;
                 if (auto* e = active_exec.load(std::memory_order_acquire)) {
