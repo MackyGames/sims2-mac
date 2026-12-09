@@ -2,6 +2,7 @@
 
 ## Backlog
 
+- [ ] **SDL para Macs con macOS 26 (2026-12-09):** la app ya pide macOS 26.0 como mínimo (`LSMinimumSystemVersion` y `minos` 26.0, heredado de macky-core `ff4ee69`), pero enlaza el SDL2 de Homebrew (`sdl2-compat`), compilado para macOS 27.0: en un Mac de un amigo con macOS 26 no abriría. Antes de repartir copias, la app tiene que traer su propio SDL compilado para 26.
 - [ ] **Iniciar sesión y bajar el juego desde nuestra app, sin instalar Steam ni EA App (idea de Esteban, 2026-12-02; referentes por estudiar junto con las tarjetas de Steam y EA):**
   - PlayOnMac no hace eso: instala el Steam de Windows con Wine y el usuario entra ahí.
   - Steam: [DepotDownloader](https://github.com/SteamRE/DepotDownloader) baja juegos con la cuenta del usuario, sin el cliente. [Mist](https://github.com/98przem/mist) (MIT) lo usa en Mac con inicio por QR. Ojo: Mist usa `gbe_fork`, que reemplaza la API de Steam; eso no nos sirve porque queremos validar la licencia de verdad. Bajar no es validar: el `steamclient.dll` sigue pendiente.
