@@ -10,7 +10,11 @@ esperar 95s                  # reloj virtual: el selector de barrios aparece hac
 captura sims2_selector.png
 clic 1062 476                # pagina de Pleasantview
 esperar 5s
-clic 585 483                 # abrir Pleasantview
+captura sims2_pagina2.png
+clic 585 483                 # Vista Gentil (Pleasantview): abre su ficha
+esperar 3s
+captura sims2_ficha.png
+clic 730 731                 # boton Jugar de la ficha
 esperar_draws 1000 120s      # el barrio dibuja 1400..4398 draws por cuadro; la carga dibuja ~50
 esperar 120 cuadros          # que asiente (texturas y camara)
 captura sims2_pleasantview.png
