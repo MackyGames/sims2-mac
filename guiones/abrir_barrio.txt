@@ -1,0 +1,17 @@
+# Arranca The Sims 2, abre Pleasantview desde el selector de barrios, captura el barrio y sale.
+# Uso (ver guiones/README.md):
+#   ../macky-core/tools/macky correr build/TheSims2.app --env MACKY_GUION=$PWD/guiones/abrir_barrio.txt \
+#     --hasta "MACKY_GUION fin" --fallo "MACKY_GUION .* fallo" --max 300
+# Coordenadas del juego para la ventana de 1552x1008 (las mismas de MACKY_AUTOCLICK en AGENTS.md).
+
+tope 120s
+esperar_estado dibujando     # primer cuadro con dibujo (logo de EA)
+esperar 95s                  # reloj virtual: el selector de barrios aparece hacia t~88 s
+captura sims2_selector.png
+clic 1062 476                # pagina de Pleasantview
+esperar 5s
+clic 585 483                 # abrir Pleasantview
+esperar_draws 1000 120s      # el barrio dibuja 1400..4398 draws por cuadro; la carga dibuja ~50
+esperar 120 cuadros          # que asiente (texturas y camara)
+captura sims2_pleasantview.png
+salir

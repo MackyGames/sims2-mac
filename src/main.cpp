@@ -3,6 +3,7 @@
 #include "macky/close_request.hpp"
 #include "macky/d3d9.hpp"
 #include "macky/dev_console.hpp"
+#include "macky/guion.hpp"
 #include "macky/diag_export.hpp"
 #include "macky/shared_cache.hpp"
 #include "macky/dsound.hpp"
@@ -1085,6 +1086,14 @@ int main(int argc, char** argv) {
             }
         }
         size_t next_autoclick = 0;
+        // A click at game client coordinates, as the guest sees it (MACKY_AUTOCLICK and the test script's clic).
+        auto post_click = [](macky::X86HybridExecutor* ex, uint32_t x, uint32_t y, int button) {
+            const uint32_t lp = (y << 16) | (x & 0xFFFFu);
+            const bool right = button == 1;
+            ex->PostHostWindowEvent(0x0200u, 0u, lp);                                  // WM_MOUSEMOVE
+            ex->PostHostWindowEvent(right ? 0x0204u : 0x0201u, right ? 0x0002u : 0x0001u, lp); // WM_L/RBUTTONDOWN
+            ex->PostHostWindowEvent(right ? 0x0205u : 0x0202u, 0u, lp);              // WM_L/RBUTTONUP
+        };
 
         // Closing (red button, Cmd+Q, app menu "Salir": SDL reports all three as SDL_QUIT). The game decides, as on
         // Windows: every request posts WM_CLOSE (0x10) to its window, even when it is slow; its wndproc
@@ -1140,8 +1149,54 @@ int main(int argc, char** argv) {
             }
         };
 
+        // MACKY_GUION=<archivo>: in-game test script (macky/guion.hpp, docs/guion.md in macky-core). Off when unset.
+        // Every hook waits for the executor (false / 0 until the game runs), so a script may start right away.
+        std::unique_ptr<macky::guion::Runner> guion;
+        {
+            auto exec_now = [&]() { return active_exec.load(std::memory_order_acquire); };
+            macky::guion::Hooks gh;
+            gh.game_seconds = [exec_now]() {
+                auto* ex = exec_now();
+                return ex ? static_cast<double>(ex->PeekVirtualMicros()) / 1e6 : 0.0;
+            };
+            gh.drawn_frames = [exec_now]() -> uint64_t {
+                auto* ex = exec_now();
+                return ex ? ex->PresentCountersNow().drawn_presents : 0;
+            };
+            gh.last_frame_draws = [exec_now]() -> uint64_t {
+                auto* ex = exec_now();
+                return ex ? ex->PresentCountersNow().last_draws : 0;
+            };
+            gh.click = [exec_now, post_click](int x, int y, int button) {
+                auto* ex = exec_now();
+                if (!ex) return false;
+                post_click(ex, static_cast<uint32_t>(x), static_cast<uint32_t>(y), button);
+                return true;
+            };
+            // Keys and text go through SDL's queue, so they take the same path as the real keyboard (host_kbd).
+            gh.key = [exec_now, k = macky::guion::SdlKeyHook()](const std::string& name) { return exec_now() && k(name); };
+            gh.text = [exec_now, t = macky::guion::SdlTextHook()](const std::string& text) { return exec_now() && t(text); };
+            gh.state = [exec_now](const std::string& name) -> int {
+                auto* ex = exec_now();
+                if (name == "juego") return ex ? 1 : 0;                                             // executor running
+                if (name == "dibujando") return ex && ex->PresentCountersNow().drawn_presents > 0 ? 1 : 0; // first drawn frame
+                return -1;
+            };
+            gh.request_frame = [exec_now](macky::guion::FrameCallback cb) {
+                auto* ex = exec_now();
+                if (!ex) return false;
+                ex->RequestFrameCapture(std::move(cb));
+                return true;
+            };
+            // The script's 'salir' (and any failure) stops the game the way SIGTERM does (flush HKCU, stop the
+            // emulator, coverage written): a WM_CLOSE could open the game's own "quit?" dialog and wait forever.
+            gh.quit = [&force_quit]() { force_quit("guion"); };
+            guion = macky::guion::FromEnv(std::move(gh));
+        }
+
         while (!hybrid_done.load()) {
             cursor.Update();
+            if (guion) guion->Tick();
             {
                 auto* cex = active_exec.load(std::memory_order_acquire);
                 const uint64_t pump = cex ? cex->MessagePumpCount() : 0;
@@ -1173,10 +1228,7 @@ int main(int argc, char** argv) {
                 if (auto* ex = active_exec.load(std::memory_order_acquire)) {
                     const AutoClick& c = autoclicks[next_autoclick];
                     if (static_cast<double>(ex->PeekVirtualMicros()) / 1e6 >= c.t) {
-                        const uint32_t lp = (c.y << 16) | (c.x & 0xFFFFu);
-                        ex->PostHostWindowEvent(0x0200u, 0u, lp);      // WM_MOUSEMOVE
-                        ex->PostHostWindowEvent(0x0201u, 0x0001u, lp); // WM_LBUTTONDOWN
-                        ex->PostHostWindowEvent(0x0202u, 0u, lp);      // WM_LBUTTONUP
+                        post_click(ex, c.x, c.y, 0);
                         std::fprintf(stderr, "[autoclick] t=%.3fs (%u,%u)\n", c.t, c.x, c.y);
                         ++next_autoclick;
                     }
