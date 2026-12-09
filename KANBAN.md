@@ -41,7 +41,6 @@
 
 ## In progress
 
-- [ ] **Guion de pruebas `guiones/abrir_barrio.txt`** (2026-12-09): `MACKY_GUION` conectado en `main.cpp` (clic compartido con `MACKY_AUTOCLICK`, teclas por la cola de SDL, captura del back buffer, `salir` = cierre como SIGTERM). Compila y firma; **falta la corrida real** con `tools/macky correr ... --hasta "MACKY_GUION fin"` (pide permiso para lanzar el juego).
 
 - [ ] **Presentación directa por Metal (2026-12-06):** hecho en `present-directo` y mezclado en `integ-s2e` (macky-core `91f92de`, 53/53, con main hasta `7259321`; sims2-mac `32dbb11`, 58/58). Lo genérico vive en macky-core (`macky::present::DirectPresent`: capa de la ventana, vuelta a la copia por CPU, paso de la carga al juego y mapeo del ratón; pedido de la sesión de video); sims2 solo lo llama. El juego presenta en la CAMetalLayer de la ventana (`FindWindowMetalLayer` + `SetPresentMetalLayer`), sin copia a CPU; la pantalla de carga se dibuja hasta el primer Present con draws (`PresentCountersNow`, `SetPresentHoldUntilDrawn`); ratón y `skip_intro` (6, 24 y 50 Presents) usan esos contadores; `MACKY_PRESENT_CPU=1` vuelve al camino viejo. **Tamaño de ventana (decisión de Esteban: sin barras):** la ventana toma la relación de aspecto de la pantalla donde se abre (la del ratón), con tope de 1920 de ancho; el cálculo vive en macky-core (`macky/window_size.hpp`, `FitWindowToDisplay`, `PickWindowSizeForDisplay`; macky-core `584a742`, 54/54; sims2-mac `6a1305f`, 59/59). **Franja de 10 px:** recortada con `SetPresentSourceRect` (macky-core main `eb4b6b6`; integ-s2e macky-core `676cfd7`, 55/55; sims2-mac 60/60). Con escalado lineal (Retina) el borde puede mezclar medio píxel de la franja. **Mirar en la corrida:** FPS cerca de 60 en el barrio, paso de la carga al juego sin negro, sin franja morada, minimizar y restaurar, Retina, clics en los bordes, intro saltada.
 
@@ -81,6 +80,8 @@
 - [ ] Pantalla "Preparando juego" al instalar que invoque `macky_recomp` automáticamente con el mapa de cobertura del bundle para generar `sims2_native.dylib` + `MTLBinaryArchive` en `~/Library/Application Support/MackyGames/TheSims2/`
 
 ## Done
+
+- [x] **Guion de pruebas `guiones/abrir_barrio.txt`** (2026-12-09): `MACKY_GUION` conectado en `main.cpp` (clic compartido con `MACKY_AUTOCLICK`, teclas por la cola de SDL, captura del back buffer, `salir` = cierre como SIGTERM). Compila y firma; Verificado en la `.app` real el 9-dic: `fin ok 15 pasos en 124.4 s`, Pleasantview con 2259 draws y 4 capturas al 100 % no negro.
 
 - [x] 2026-12-02: **Guardar ya no se siente** (`shims-lote-s2`). **Botón rojo** pregunta si guardar (`cerrar-sin-perder`). **Delete en campos de texto** borra. **Lentitud general:** la build de prueba estaba sin optimizar; con Release (`1b4f8aa`) el barrio va a 45-59 cuadros/s. La comparación que culpaba a D3D9 no valía.
 - [x] 2026-12-02: **El video del logo de EA ya no se traba** (Esteban, con la build optimizada `build-release`).
