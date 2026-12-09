@@ -26,6 +26,8 @@
     <string>1</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.simulation-games</string>
+    <key>LSSupportsGameMode</key>
+    <true/>
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
     <key>NSHighResolutionCapable</key>
