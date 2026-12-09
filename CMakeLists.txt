@@ -46,6 +46,9 @@ set_target_properties(TheSims2 PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/resources/Info.plist"
     OUTPUT_NAME "TheSims2"
 )
+# LSMinimumSystemVersion (macky-core's MACKY_MACOS_MIN), the category and LSSupportsGameMode (macOS Game Mode in
+# native full screen) come from macky-core, not from resources/Info.plist.
+macky_game_info_plist(TheSims2 CATEGORY public.app-category.simulation-games)
 
 target_link_libraries(TheSims2
     PRIVATE

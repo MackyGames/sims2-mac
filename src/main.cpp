@@ -14,6 +14,8 @@
 #include "macky/win32_keyboard.hpp"
 #include "macky/win32_system.hpp"
 #include "macky/direct_present.hpp"
+#include "macky/present_fit.hpp"
+#include "macky/window_layer.hpp"
 #include "macky/window_size.hpp"
 #include "macky/win32_vfs.hpp"
 #include "macky/x86_hybrid.hpp"
@@ -694,6 +696,9 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return 1;
     }
+    // Native full screen (green button, Ctrl+Cmd+F): its own Space, where macOS turns Game Mode on. The window
+    // keeps its shape on resize; in full screen the image keeps the game's proportions with black bars.
+    macky::EnableNativeFullscreen(window);
     macky::boot_screen::ApplyBundleDockIcon();
     // Typed text arrives as SDL_TEXTINPUT (the character the macOS layout/dead keys/IME composed) and
     // becomes WM_CHAR in cp1252; without this SDL sends no text events at all.
@@ -1305,8 +1310,22 @@ int main(int argc, char** argv) {
                     // (the client area, without the engine's 10 px margin), not the whole back buffer:
                     // mapping by the back buffer put the hit point up to 10 px below the pointer, worst at
                     // the bottom and right edges (the family name field sat 10 pt above its picture).
+                    // In native full screen the GPU keeps that part's proportions (black bars): the
+                    // viewport is the same rectangle (macky::present::ShownRect).
                     const bool direct_live = direct_present && presenter.GameOnScreen();
-                    const Viewport vp = direct_live ? Viewport{0.0f, 0.0f, static_cast<float>(win_w), static_cast<float>(win_h)}
+                    uint32_t shown_w = fw, shown_h = fh;
+                    bool full_screen = false;
+                    if (direct_live) {
+                        int32_t src[4] = {};
+                        if (ex->PresentSourceRect(src) && src[0] == 0 && src[1] == 0 && src[2] > 0 && src[3] > 0) {
+                            shown_w = std::min(fw, static_cast<uint32_t>(src[2]));
+                            shown_h = std::min(fh, static_cast<uint32_t>(src[3]));
+                        }
+                        full_screen = macky::WindowInNativeFullscreen(window);
+                    }
+                    const macky::present::PointRect shown =
+                        macky::present::ShownRect(static_cast<float>(win_w), static_cast<float>(win_h), shown_w, shown_h, full_screen);
+                    const Viewport vp = direct_live ? Viewport{shown.x, shown.y, shown.w, shown.h}
                                                     : GameViewport(static_cast<float>(win_w), static_cast<float>(win_h), gc, fw, fh);
                     float mx = 0.0f, my = 0.0f;
                     if (event.type == SDL_MOUSEMOTION) {
@@ -1326,13 +1345,8 @@ int main(int argc, char** argv) {
                     uint32_t gx = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((mx - vp.x) * gw / vp.w), 0, static_cast<int>(gw - 1)));
                     uint32_t gy = static_cast<uint32_t>(std::clamp<int>(static_cast<int>((my - vp.y) * gh / vp.h), 0, static_cast<int>(gh - 1)));
                     if (direct_live) {
-                        uint32_t shown_w = fw, shown_h = fh;
-                        int32_t src[4] = {};
-                        if (ex->PresentSourceRect(src) && src[0] == 0 && src[1] == 0 && src[2] > 0 && src[3] > 0) {
-                            shown_w = std::min(fw, static_cast<uint32_t>(src[2]));
-                            shown_h = std::min(fh, static_cast<uint32_t>(src[3]));
-                        }
-                        macky::present::MapWindowPointToGame(mx, my, static_cast<float>(win_w), static_cast<float>(win_h), shown_w, shown_h, gw, gh, gx, gy);
+                        macky::present::MapWindowPointToGame(mx, my, static_cast<float>(win_w), static_cast<float>(win_h), shown_w, shown_h,
+                                                             gw, gh, full_screen, gx, gy);
                     }
                     const uint32_t lp = (gy << 16) | (gx & 0xFFFFu);
                     const uint32_t held = SDL_GetMouseState(nullptr, nullptr);
