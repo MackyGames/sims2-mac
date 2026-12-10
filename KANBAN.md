@@ -1,7 +1,7 @@
-# sims2-mac — el tablero se mudó
+# sims2-mac — the board has moved
 
-El tablero vive en GitHub Projects: **[sims2-mac](https://github.com/orgs/MackyGames/projects/3)** (repo [MackyGames/sims2-mac](https://github.com/MackyGames/sims2-mac), privado). Columnas Backlog / In progress / Done; cada tarea es un sub-issue de una épica.
+The board lives in GitHub Projects: **[sims2-mac](https://github.com/orgs/MackyGames/projects/3)** (repo [MackyGames/sims2-mac](https://github.com/MackyGames/sims2-mac), private). Columns Backlog / In progress / Done; each task is a sub-issue of an epic.
 
-Cómo se trabaja (tickets, comentarios al cerrar, descubrimientos, pedidos a otro repo): sección *El tablero es GitHub Projects* del `AGENTS.md` de la raíz de MackyGames.
+How we work (tickets, comments when closing, discoveries, requests to another repo): section *The board is GitHub Projects* of the MackyGames root `AGENTS.md`.
 
-El historial de este archivo hasta el 2026-12-09 está en git (`git log -p -- KANBAN.md`); sus tarjetas se migraron al Project, las de *Done* como borradores.
+The history of this file up to 2026-12-09 is in git (`git log -p -- KANBAN.md`); its cards were migrated to the Project, the *Done* ones as drafts.
