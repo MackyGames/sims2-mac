@@ -104,6 +104,8 @@ std::vector<std::string> DetectExeCandidates() {
 //   coverage=1      (record code coverage without MACKY_COVERAGE; test copies ship with it on)
 //   cache_url= (base URL of the shared-cache Worker; empty = sharing off, see macky-core/infra/cache-worker)
 //   semilla_url=    (base URL of the signed seed package; default: <cache_url>/v1/seed/<game>/<exe sha256>/)
+//   pantalla_completa=1  (start in native full screen; 0 = in a window. Unset: as the game was at its last
+//                    normal exit. MACKY_PANTALLA_COMPLETA=1|0 wins over both; see macky-core docs/modo-juego.md)
 // Empty lines and lines starting with '#' are ignored; a leading "~/" expands to $HOME.
 struct LaunchConfig {
     std::string exe;
@@ -112,6 +114,7 @@ struct LaunchConfig {
     bool coverage = false;    // coverage=1: same as MACKY_COVERAGE=<default coverage folder>
     std::string cache_url; // cache_url=: Worker base URL
     std::string semilla_url;    // semilla_url=: seed package base URL (ends with '/')
+    int pantalla_completa = -1; // pantalla_completa=1|0: start in native full screen or in a window (-1 unset)
 };
 
 std::string Trim(const std::string& s) {
@@ -138,14 +141,16 @@ LaunchConfig ReadLaunchConfig(const std::string& path, const std::string& home) 
         else if (key == "coverage") cfg.coverage = macky::devconsole::ParseFlag(value);
         else if (key == "cache_url") cfg.cache_url = value;
         else if (key == "semilla_url") cfg.semilla_url = value;
+        else if (key == "pantalla_completa") cfg.pantalla_completa = macky::ParseOnOff(value);
     }
     return cfg;
 }
 
 // Window size, which is also the virtual desktop the game sees (GetSystemMetrics, GetMonitorInfo,
-// IDirect3D9::GetAdapterDisplayMode / EnumAdapterModes): the aspect ratio of the display the window opens
-// on (macky::present::FitWindowToDisplay), as large as fits its usable area, at most 1920 px wide so the
-// 32-bit engine gets a mode it already knows how to budget. No bars: the back buffer has the window's shape.
+// IDirect3D9::GetAdapterDisplayMode / EnumAdapterModes): the shape of the area native full screen uses on the
+// display the window opens on (the screen, or the part below a MacBook Pro's notch; macky::present::
+// PickWindowSizeForDisplay), as large as fits its usable area, at most 1920 px wide so the 32-bit engine gets
+// a mode it already knows how to budget. No bars, in a window or in full screen: the back buffer has that shape.
 constexpr uint32_t kMaxWindowWidth = 1920;
 
 // The engine reopens at the resolution saved in userProps.xml (activeDeviceDisplayMode
@@ -627,6 +632,8 @@ int main(int argc, char** argv) {
 
     const std::string home = GetHomeDir();
     bool dev_console_cfg = false;
+    int fullscreen_cfg = -1; // pantalla_completa= of launch.cfg
+    const std::string state_dir = home + "/Library/Application Support/MackyGames/TheSims2";
     std::string cache_url = kDefaultSharedCacheUrl, semilla_url;
     bool user_quit = false; // the user closed the window: a normal exit for the shared cache
 
@@ -636,6 +643,7 @@ int main(int argc, char** argv) {
         if (exe_override.empty()) exe_override = cfg.exe;
         if (native_module.empty() && !no_native_module) native_module = cfg.native_module;
         dev_console_cfg = cfg.dev_console;
+        fullscreen_cfg = cfg.pantalla_completa;
         if (!cfg.cache_url.empty()) cache_url = cfg.cache_url;
         semilla_url = cfg.semilla_url;
         // coverage=1: record coverage without environment variables (the recorder reads MACKY_COVERAGE);
@@ -667,7 +675,7 @@ int main(int argc, char** argv) {
     {
         macky::locale::Options lo;
         lo.game_id = "TheSims2";
-        lo.state_dir = home + "/Library/Application Support/MackyGames/TheSims2";
+        lo.state_dir = state_dir;
         lo.supported = sims2::SupportedCodes();
         lang_code = macky::locale::Init(lo).code;
         macky::SetGuestLcid(sims2::RegistryFor(lang_code).lcid);
@@ -696,9 +704,15 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return 1;
     }
-    // Native full screen (green button, Ctrl+Cmd+F): its own Space, where macOS turns Game Mode on. The window
-    // keeps its shape on resize; in full screen the image keeps the game's proportions with black bars.
+    // Native full screen (green button, Ctrl+Cmd+F): its own Space, where macOS turns Game Mode on and presents
+    // the game's layer straight to the display ("Direct" in the Metal HUD). The window keeps its shape on resize;
+    // it already has the full-screen area's shape, so the image fills the screen (bars only on a display of
+    // another shape). Starts there with pantalla_completa=1 / MACKY_PANTALLA_COMPLETA=1, or as it was at the
+    // last normal exit. Not in test runs.
     macky::EnableNativeFullscreen(window);
+    if (!smoke_test && !run_full_hybrid && macky::StartInNativeFullscreenIfWanted(window, state_dir, fullscreen_cfg)) {
+        std::cout << "[TheSims2] arranca en pantalla completa\n";
+    }
     macky::boot_screen::ApplyBundleDockIcon();
     // Typed text arrives as SDL_TEXTINPUT (the character the macOS layout/dead keys/IME composed) and
     // becomes WM_CHAR in cp1252; without this SDL sends no text events at all.
@@ -833,7 +847,6 @@ int main(int argc, char** argv) {
 
     // Which copy this exe is (sims2/sources.hpp, by SHA-256): coverage map and native module are per exe, and
     // the Steam copy runs with its own data root and the Steam client bridge (sims2/steam_guest.hpp).
-    const std::string state_dir = home + "/Library/Application Support/MackyGames/TheSims2";
     std::string exe_sha256;
     bool steam_exe = false;
     if (!exe_path.empty()) {
@@ -1310,8 +1323,9 @@ int main(int argc, char** argv) {
                     // (the client area, without the engine's 10 px margin), not the whole back buffer:
                     // mapping by the back buffer put the hit point up to 10 px below the pointer, worst at
                     // the bottom and right edges (the family name field sat 10 pt above its picture).
-                    // In native full screen the GPU keeps that part's proportions (black bars): the
-                    // viewport is the same rectangle (macky::present::ShownRect).
+                    // In native full screen the GPU keeps that part's proportions: the viewport is the same
+                    // rectangle (macky::present::ShownRect), the whole window when the shapes match (the
+                    // usual case: the window has the full-screen area's shape), with bars otherwise.
                     const bool direct_live = direct_present && presenter.GameOnScreen();
                     uint32_t shown_w = fw, shown_h = fh;
                     bool full_screen = false;
@@ -1514,6 +1528,7 @@ int main(int argc, char** argv) {
     if (dsound) dsound->Release();
     device->Release();
     d3d->Release();
+    if (!smoke_test && !run_full_hybrid) macky::RememberFullscreen(window, state_dir); // next start: same state
     SDL_DestroyWindow(window);
     SDL_EnableScreenSaver();
     SDL_Quit();
