@@ -108,7 +108,7 @@ MACKY_DEV_CONSOLE=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live
 
 - **Capa `.ooa` / `core/activation.dll`:** El `Sims2EP9.exe` de EA está envuelto por `.ooa` (Origin Online Activation), que oculta su tabla de importaciones estática. Pendiente definir estrategia para ejecución sin depender de EA App.
 - **Body Shop y `.Sims2Pack`:** `TS2BodyShop.exe` y `PackageInstaller.exe` solo vienen en discos originales / *Ultimate Collection* de EA (`Fun with Pets/SP9/CSBin/`); falta definir cómo orientar a usuarios de *Legacy Collection* (Steam) si quieren usar Body Shop, y replicar fielmente la UI de `PackageInstaller` en nativo.
-- **Tablero:** [KANBAN.md](KANBAN.md) (`Backlog`, `In progress`, `Done`).
+- **Tablero:** Project [sims2-mac](https://github.com/orgs/MackyGames/projects/3) en GitHub (`Backlog`, `In progress`, `Done`; cada tarea es sub-issue de una épica). Reglas en el `AGENTS.md` raíz.
 
 ## Caché compartida y semillas (opt-in)
 
