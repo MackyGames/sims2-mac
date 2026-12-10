@@ -16,4 +16,4 @@ cd /Users/eloboguerrero/GitHub/MackyGames/sims2-mac
 |---|---|
 | `abrir_barrio.txt` | Launch → neighborhood selector (capture) → opens Pleasantview → neighborhood with >1000 draws (capture) → quit |
 | `saltar_video.txt` | Same as `abrir_barrio.txt` plus one click 1 s after the first frame (skips the EA logo video); the selector capture must not show a neighborhood |
-| `teclear.txt` | One language (`MACKY_LANG`): cheat console (`tecla Ctrl+Shift+C`) on the picker, types Cyrillic, Japanese, Korean, Chinese and Thai (capture), then opens Pleasantview (capture). Checks `WM_CHAR` in the guest's ANSI code page |
+| `teclear.txt` | One language (`MACKY_LANG`): skips the video, opens Pleasantview → Families → Create New Family, types Cyrillic, Japanese, Korean, Chinese and Thai into the family name field (capture). Checks `WM_CHAR` in the guest's ANSI code page end to end |
