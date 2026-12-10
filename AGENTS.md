@@ -16,12 +16,14 @@ First read the org rules in `../AGENTS.md` and the symptom index in `../macky-co
 - **Direct full screen:** no bars and the Metal HUD says `Direct` (`macky-core` `2e8b7e0`, `sims2-mac` `0195326`).
 - **Tests:** `ctest` **7/7** here (`macky-core`'s tests are not included by default); `macky-core`'s `macky test` **68/68** in all three modes.
 - **Live validation 2026-12-10** (scripts in `guiones/`; evidence in each issue):
-  - **#27 Spanish:** `lsof` shows only `Res/Locale/Spanish/*` open, menus in Spanish.
-  - **#28 Portraits and cursors:** Families bin and lot dialog portraits render posed, not as red T-poses; `IDC_*` and `.ani` cursors load.
-  - **#19 Shims:** no shim errors and clicks land in a window.
-  - **#29 "Preparing the game":** works in a separate `HOME`, building a 42,427-function module in about 50 s. It needed `macky-core` #108: `clang++` was not found with full Xcode selected.
-  - **#26 Barn roof:** the lavender roof in Riverblossom is most likely EA's snow pass under the neighborhood light, still to compare with the Steam copy.
-  - **Still to see live:** entering a lot, CAS, save/load, hover, full-screen clicks, and #20's copy/paste, focus, drags and quitting.
+  - **Closed after Esteban confirmed live:** #19 (shims; clicks in a window and in full screen) and #27 (Spanish: only `Res/Locale/Spanish/*` open).
+  - **Working:** family portraits; entering a lot (Live in Spanish); CAS; drags; focus; quitting by the red button (clean exit).
+  - **Bugs found, not fixed here:**
+    - Hand and other cursors never show; only the loading clock does (#28).
+    - The game keeps a clipboard apart from macOS (#20).
+    - "Preparing the game" did not find `clang++` with full Xcode selected, now fixed in `macky-core` #108 (#29).
+  - **#26 barn roof:** the lavender roof in Riverblossom is most likely EA's snow pass under the neighborhood light, still to compare with the Steam copy.
+  - **Still to see live:** saving and loading, and the white hover with a red X.
 
 Pending work is in the [sims2-mac Project](https://github.com/orgs/MackyGames/projects/3).
 
@@ -59,8 +61,8 @@ build/macky_core/macky_recomp ~/Downloads/rld-s2mg/Sims2EP9.exe \
 
 ```bash
 cmake --build build --target macky_pso_seed
-../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac --pso-seed build/macky_core/macky_pso_seed            # preview
-../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac --pso-seed build/macky_core/macky_pso_seed --apply    # writes data/
+../macky-core/tools/import_friend_data ~/Downloads/zips-amigos --game sims2-mac --pso-seed build/macky_core/macky_pso_seed            # preview
+../macky-core/tools/import_friend_data ~/Downloads/zips-amigos --game sims2-mac --pso-seed build/macky_core/macky_pso_seed --apply    # writes data/
 git add data && git commit    # on a branch, then a PR; data/pso_manifest.tsv and data/coverage/<sha256>/, never the zip or the log
 ```
 
@@ -142,10 +144,10 @@ MTL_HUD_ENABLED=1 MACKY_PANTALLA_COMPLETA=1 build/TheSims2.app/Contents/MacOS/Th
 
 The system lives in `macky-core` (see its `AGENTS.md` and `infra/cache-worker/README.md`); here it is only wired up, in `src/main.cpp`, with `game_id = "sims2-mac"`:
 
-- **Uploads off for now (2026-12-02, Esteban's decision):** `kDefaultSharedCacheUrl` is empty. Without a URL there is no dialog, no menu item, no uploads and no seeds. Data is merged by hand with `importar_datos_amigos` after each run; this resumes when the repos go up to GitHub. To test it: `cache_url=https://macky-cache.mackygames.workers.dev` in `~/Library/Application Support/MackyGames/TheSims2/launch.cfg`; `semilla_url=` only if the seed comes from another source (default `<cache_url>/v1/seed/sims2-mac/<sha256 of the exe>/`).
+- **Uploads off for now (2026-12-02, Esteban's decision):** `kDefaultSharedCacheUrl` is empty. Without a URL there is no dialog, no menu item, no uploads and no seeds. Data is merged by hand with `import_friend_data` after each run; this resumes when the repos go up to GitHub. To test it: `cache_url=https://macky-cache.mackygames.workers.dev` in `~/Library/Application Support/MackyGames/TheSims2/launch.cfg`; `semilla_url=` only if the seed comes from another source (default `<cache_url>/v1/seed/sims2-mac/<sha256 of the exe>/`).
 - **`coverage=1` in `launch.cfg`:** records coverage without `MACKY_COVERAGE` (in `.../TheSims2/coverage-rld-s2mg`). The test copies handed out to friends have it on.
 - **Consent:** a one-time dialog ("Share your build cache?", buttons "Share" and "Don't share" with no default button; Esc = Don't share; after a No it never asks again), in `cache_compartida.cfg`; reversible in *Help > Share build cache*. It is sent only on a normal exit (the game quit through its menu or the window was closed), never after a crash.
-- **Data that reaches this repo** with `macky-core/tools/importar_datos_amigos --desde-r2 --juego sims2-mac --apply`: `data/pso_manifest.tsv` and `data/coverage/<sha256>/`. `data/exe_sha256.txt` is the Worker's allow list (`scripts/sincronizar_juegos.py`).
+- **Data that reaches this repo** with `macky-core/tools/import_friend_data --from-r2 --game sims2-mac --apply`: `data/pso_manifest.tsv` and `data/coverage/<sha256>/`. `data/exe_sha256.txt` is the Worker's allow list (`scripts/sincronizar_juegos.py`).
 - **Signed seed:** on launch it downloads `version.json` and the companion files; if there is new coverage it leaves `cache_compartida/recompilar.flag` in that folder (`on_seed` hook; wiring it to the `.dylib` rebuild in "Preparing the game" is still missing: open).
 
 ## Languages (app and game)
