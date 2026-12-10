@@ -15,3 +15,4 @@ cd /Users/eloboguerrero/GitHub/MackyGames/sims2-mac
 | Script | What it tests |
 |---|---|
 | `abrir_barrio.txt` | Launch → neighborhood selector (capture) → opens Pleasantview → neighborhood with >1000 draws (capture) → quit |
+| `saltar_video.txt` | Same as `abrir_barrio.txt` plus one click 1 s after the first frame (skips the EA logo video); the selector capture must not show a neighborhood |

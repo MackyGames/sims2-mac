@@ -1,0 +1,24 @@
+# abrir_barrio.txt con un clic un segundo después del primer cuadro (salta el video del logo de EA).
+# sims2_selector.png tiene que mostrar el selector, nunca un barrio abierto por ese clic.
+# Uso (ver guiones/README.md):
+#   ../macky-core/tools/macky correr build/TheSims2.app --env MACKY_GUION=$PWD/guiones/saltar_video.txt \
+#     --hasta "MACKY_GUION fin" --fallo "MACKY_GUION .* fallo" --max 300
+# Game coordinates for the 1604x1008 window (since 0195326, full screen without bars).
+
+tope 120s
+esperar_estado dibujando     # primer cuadro con dibujo (logo de EA)
+esperar 1s
+clic 802 504                 # salta el video
+esperar 94s                  # reloj virtual: el selector de barrios aparece hacia t~88 s
+captura sims2_selector.png
+clic 1088 476                # Pleasantview page
+esperar 5s
+captura sims2_pagina2.png
+clic 611 483                 # Pleasantview: opens its card
+esperar 3s
+captura sims2_ficha.png
+clic 756 731                 # the card's Play button
+esperar_draws 1000 120s      # el barrio dibuja 1400..4398 draws por cuadro; la carga dibuja ~50
+esperar 120 cuadros          # que asiente (texturas y camara)
+captura sims2_pleasantview.png
+salir
