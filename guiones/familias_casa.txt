@@ -1,0 +1,35 @@
+# Issue #28: families panel with portraits, the inhabited-lot dialog with its family portrait, and entering a
+# house (3D lot). Run it with MACKY_TRACE_CURSOR=1 to log the cursors the game loads (LoadCursorA, .ani files).
+# Usage (see guiones/README.md):
+#   ../macky-core/tools/macky run build/TheSims2.app --env MACKY_GUION=$PWD/guiones/familias_casa.txt \
+#     --env MACKY_TRACE_CURSOR=1 --until "MACKY_GUION fin" --fail "MACKY_GUION .* fallo" --max 600
+# Game coordinates for the 1604x1008 window; the lot is the house with a plumbob right of the centre of
+# Pleasantview's default camera.
+
+tope 120s
+esperar_estado dibujando     # first frame with drawing (EA logo)
+esperar 1s
+clic 802 504                 # skips the video
+esperar 94s                  # virtual clock: the selector shows up around t~88 s
+clic 1088 476                # Pleasantview page
+esperar 5s
+clic 611 483                 # Pleasantview: opens its card
+esperar 3s
+clic 756 731                 # the card's Play button
+esperar_draws 1000 120s
+esperar 120 cuadros
+clic 55 838                  # Families button (bottom-left panel)
+esperar 3s
+captura sims2_familias.png
+clic 55 838                  # closes the panel
+esperar 2s
+clic 1058 597                # inhabited lot: the dialog with the family portrait
+esperar 4s
+captura sims2_lote_dialogo.png
+clic 720 731                 # the dialog's "enter the lot" button (Return does not accept this dialog)
+esperar 5s
+captura sims2_lote_cargando.png  # loading screen: few draws, so the next wait only passes on the lot
+esperar_draws 300 300s       # the lot draws hundreds of draws once loaded
+esperar 240 cuadros
+captura sims2_lote.png
+salir

@@ -14,7 +14,14 @@ First read the org rules in `../AGENTS.md` and the symptom index in `../macky-co
 - **UI:** click sounds work, clicks land where the pointer is, and Cmd+A works in text fields.
 - **Game Mode:** macOS turns it on in native full screen; `LSSupportsGameMode` comes from `macky_game_info_plist()` (`macky-core` `89ce071`).
 - **Direct full screen:** no bars and the Metal HUD says `Direct` (`macky-core` `2e8b7e0`, `sims2-mac` `0195326`).
-- **Tests:** `ctest` **7/7** here (`macky-core`'s tests are not included by default); `macky-core`'s `probar` **67/67** in all three modes.
+- **Tests:** `ctest` **7/7** here (`macky-core`'s tests are not included by default); `macky-core`'s `macky test` **68/68** in all three modes.
+- **Live validation 2026-12-10** (scripts in `guiones/`; evidence in each issue):
+  - **#27 Spanish:** `lsof` shows only `Res/Locale/Spanish/*` open, menus in Spanish.
+  - **#28 Portraits and cursors:** Families bin and lot dialog portraits render posed, not as red T-poses; `IDC_*` and `.ani` cursors load.
+  - **#19 Shims:** no shim errors and clicks land in a window.
+  - **#29 "Preparing the game":** works in a separate `HOME`, building a 42,427-function module in about 50 s. It needed `macky-core` #108: `clang++` was not found with full Xcode selected.
+  - **#26 Barn roof:** the lavender roof in Riverblossom is most likely EA's snow pass under the neighborhood light, still to compare with the Steam copy.
+  - **Still to see live:** entering a lot, CAS, save/load, hover, full-screen clicks, and #20's copy/paste, focus, drags and quitting.
 
 Pending work is in the [sims2-mac Project](https://github.com/orgs/MackyGames/projects/3).
 
@@ -75,7 +82,7 @@ MTL_HUD_ENABLED=1 MACKY_PANTALLA_COMPLETA=1 build/TheSims2.app/Contents/MacOS/Th
 ```
 
 - **Measure the neighborhood hands-free:** `MACKY_AUTOCLICK="<virtual s>:<x>,<y>;..."` left-clicks at game coordinates when the virtual clock passes each time (measurement only), and `MACKY_PERF_LOG=5` prints every 5 wall-clock seconds steps/s, Present/s (with `MACKY_DEV_CONSOLE=1`), virtual/wall and % interpreted. With the 1604×1008 window, the neighborhood selector appears around t≈88 s: `95:1088,476` goes to the Pleasantview page and `100:611,483` opens it (the neighborhood draws around t≈115 s).
-- **Hands-free test script:** `MACKY_GUION=<file>` makes the game run a script (wait, click, key, PNG capture, quit) and write `MACKY_GUION paso N ok|fallo` per step; watch it with `../macky-core/tools/macky correr build/TheSims2.app --env MACKY_GUION=$PWD/guiones/abrir_barrio.txt --hasta "MACKY_GUION fin" --fallo "MACKY_GUION .* fallo" --max 300`. Examples in [guiones/](guiones/README.md); format in `../macky-core/docs/guion.md`. Prefer it to `MACKY_AUTOCLICK` for new tests.
+- **Hands-free test script:** `MACKY_GUION=<file>` makes the game run a script (wait, click, key, PNG capture, quit) and write `MACKY_GUION paso N ok|fallo` per step; watch it with `../macky-core/tools/macky run build/TheSims2.app --env MACKY_GUION=$PWD/guiones/abrir_barrio.txt --until "MACKY_GUION fin" --fail "MACKY_GUION .* fallo" --max 300`. Examples in [guiones/](guiones/README.md); format in `../macky-core/docs/guion.md`. Prefer it to `MACKY_AUTOCLICK` for new tests.
 - **The game's `MessageBoxA/W`** open a native macOS dialog (the emulator waits). For headless runs (`--max-steps`, tests) use `MACKY_MSGBOX=yes|no|ok|cancel|ask` (default `ask`): it returns that button if it exists for the `uType`, otherwise the default button, and logs it to stderr. The startup question `0x40014` (low disk space, `0xee8888`) requires `yes` to continue.
 - Local configuration lives in `~/Library/Application Support/MackyGames/TheSims2/launch.cfg` (outside git).
 - Saved games and user files go straight to `~/Documents/Games/The Sims 2/` via `macky::ConfigureGameSaveRoot("The Sims 2", "EA Games/The Sims 2")` (with `Keep Downloaded` in iCloud).

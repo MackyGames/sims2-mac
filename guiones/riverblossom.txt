@@ -1,0 +1,21 @@
+# Opens Riverblossom Hills ("Colinas del Río Flor" in Spanish, third card on the first page of the selector)
+# and captures the neighborhood, to check the textures of issue #26 (sign, silo, the big barn's roof).
+# Usage (see guiones/README.md):
+#   ../macky-core/tools/macky run build/TheSims2.app --env MACKY_GUION=$PWD/guiones/riverblossom.txt \
+#     --until "MACKY_GUION fin" --fail "MACKY_GUION .* fallo" --max 300
+# Game coordinates for the 1604x1008 window.
+
+tope 120s
+esperar_estado dibujando     # first frame with drawing (EA logo)
+esperar 1s
+clic 802 504                 # skips the video
+esperar 94s                  # virtual clock: the selector shows up around t~88 s
+captura sims2_selector.png
+clic 979 485                 # Riverblossom Hills: opens its card (first page, third card)
+esperar 3s
+captura sims2_riverblossom_ficha.png
+clic 756 731                 # the card's Play button
+esperar_draws 1000 120s      # the neighborhood draws over a thousand draws per frame; loading draws ~50
+esperar 240 cuadros          # let textures and camera settle
+captura sims2_riverblossom.png
+salir

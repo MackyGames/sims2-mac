@@ -1,7 +1,7 @@
 # Arranca The Sims 2, abre Pleasantview desde el selector de barrios, captura el barrio y sale.
 # Uso (ver guiones/README.md):
-#   ../macky-core/tools/macky correr build/TheSims2.app --env MACKY_GUION=$PWD/guiones/abrir_barrio.txt \
-#     --hasta "MACKY_GUION fin" --fallo "MACKY_GUION .* fallo" --max 300
+#   ../macky-core/tools/macky run build/TheSims2.app --env MACKY_GUION=$PWD/guiones/abrir_barrio.txt \
+#     --until "MACKY_GUION fin" --fail "MACKY_GUION .* fallo" --max 300
 # Game coordinates for the 1604x1008 window (since 0195326, full screen without bars; 1552x1008 before).
 
 tope 120s
