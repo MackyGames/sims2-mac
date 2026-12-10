@@ -65,7 +65,7 @@ namespace {
 // On since 2026-12-10 (Esteban): each player still chooses once in the consent dialog; macky-core's
 // cache-import workflow imports the uploads daily.
 constexpr const char* kDefaultSharedCacheUrl = "https://macky-cache.mackygames.workers.dev";
-// Ed25519 public key (64 hex) that signs the seed packages (macky_semilla clave-publica).
+// Ed25519 public key (64 hex) that signs the seed packages (macky_seed public-key).
 constexpr const char* kSeedPublicKeyHex = "82898c3481bd460fc1abd2ff06d8f6a2bd39dc8e52eac821bff8788dd03ea859";
 
 // The user's copy: SIMS2_GAME_DIR, then any EA App bottle, then any Steam library (sims2/sources.hpp,
