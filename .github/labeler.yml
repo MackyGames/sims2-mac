@@ -1,0 +1,16 @@
+# actions/labeler config (pr-labeler.yml): area labels from the paths a PR touches. Game repos.
+area:prep:
+  - changed-files:
+      - any-glob-to-any-file: ["data/**"]
+area:ux:
+  - changed-files:
+      - any-glob-to-any-file: ["locale/**", "resources/**", "src/language*"]
+area:kb:
+  - changed-files:
+      - any-glob-to-any-file: ["docs/**", "*.md", ".claude/knowledge/**"]
+area:tooling:
+  - changed-files:
+      - any-glob-to-any-file: ["tools/**", "scripts/**", ".github/**", "CMakeLists.txt", "cmake/**", "guiones/**"]
+ci:
+  - changed-files:
+      - any-glob-to-any-file: [".github/workflows/**"]
