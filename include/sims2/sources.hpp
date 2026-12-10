@@ -40,7 +40,7 @@ std::vector<Install> DetectInstalls();
 // Known executables by SHA-256 (lower-case hex). Unknown: nullptr.
 struct KnownExe {
     const char* sha256;
-    const char* label;  // human description (Spanish, for logs and the onboarding)
+    const char* label;  // human description (for logs and the onboarding)
     SourceKind kind;
     bool supported;     // true once that exe can be run end to end with the user's own license
 };
