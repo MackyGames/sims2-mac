@@ -12,7 +12,7 @@ sources:
 
 # Reading Sims2EP9.exe
 
-> Same flow as `sims1-engine-arm/.claude/knowledge/exe/reverse-engineering-setup.md`, adapted to a SecuROM build.
+> Same flow as `sims1-mac/knowledge/exe/reverse-engineering-setup.md`, adapted to a SecuROM build.
 > Addresses `0x…` are virtual addresses (image base 0x400000, `.text` 0x401000–0x11d3000).
 
 ## Where everything lives
