@@ -15,3 +15,4 @@ cd /Users/eloboguerrero/GitHub/MackyGames/sims2-mac
 | Guion | Qué prueba |
 |---|---|
 | `abrir_barrio.txt` | Arranque → selector de barrios (captura) → abre Pleasantview → barrio con >1000 draws (captura) → salir |
+| `idioma.txt` | One language picked with `MACKY_LANG` (and `MACKY_GUION_SALIDA=/tmp/macky_guion/idioma/<code>`): loading (capture) → picker (capture) → a neighborhood card (capture) → neighborhood (capture) → quit. Checks that the game's text draws in that language |
