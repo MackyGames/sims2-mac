@@ -52,8 +52,8 @@ build/macky_core/macky_recomp ~/Downloads/rld-s2mg/Sims2EP9.exe \
 
 ```bash
 cmake --build build --target macky_pso_seed
-../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac --pso-seed build/macky_core/macky_pso_seed            # preview
-../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac --pso-seed build/macky_core/macky_pso_seed --apply    # writes data/
+../macky-core/tools/import_friend_data ~/Downloads/zips-amigos --game sims2-mac --pso-seed build/macky_core/macky_pso_seed            # preview
+../macky-core/tools/import_friend_data ~/Downloads/zips-amigos --game sims2-mac --pso-seed build/macky_core/macky_pso_seed --apply    # writes data/
 git add data && git commit    # on a branch, then a PR; data/pso_manifest.tsv and data/coverage/<sha256>/, never the zip or the log
 ```
 
@@ -75,7 +75,7 @@ MTL_HUD_ENABLED=1 MACKY_PANTALLA_COMPLETA=1 build/TheSims2.app/Contents/MacOS/Th
 ```
 
 - **Measure the neighborhood hands-free:** `MACKY_AUTOCLICK="<virtual s>:<x>,<y>;..."` left-clicks at game coordinates when the virtual clock passes each time (measurement only), and `MACKY_PERF_LOG=5` prints every 5 wall-clock seconds steps/s, Present/s (with `MACKY_DEV_CONSOLE=1`), virtual/wall and % interpreted. With the 1604×1008 window, the neighborhood selector appears around t≈88 s: `95:1088,476` goes to the Pleasantview page and `100:611,483` opens it (the neighborhood draws around t≈115 s).
-- **Hands-free test script:** `MACKY_GUION=<file>` makes the game run a script (wait, click, key, PNG capture, quit) and write `MACKY_GUION paso N ok|fallo` per step; watch it with `../macky-core/tools/macky correr build/TheSims2.app --env MACKY_GUION=$PWD/guiones/abrir_barrio.txt --hasta "MACKY_GUION fin" --fallo "MACKY_GUION .* fallo" --max 300`. Examples in [guiones/](guiones/README.md); format in `../macky-core/docs/guion.md`. Prefer it to `MACKY_AUTOCLICK` for new tests.
+- **Hands-free test script:** `MACKY_GUION=<file>` makes the game run a script (wait, click, key, PNG capture, quit) and write `MACKY_GUION paso N ok|fallo` per step; watch it with `../macky-core/tools/macky run build/TheSims2.app --env MACKY_GUION=$PWD/guiones/abrir_barrio.txt --until "MACKY_GUION fin" --fail "MACKY_GUION .* fallo" --max 300`. Examples in [guiones/](guiones/README.md); format in `../macky-core/docs/guion.md`. Prefer it to `MACKY_AUTOCLICK` for new tests.
 - **The game's `MessageBoxA/W`** open a native macOS dialog (the emulator waits). For headless runs (`--max-steps`, tests) use `MACKY_MSGBOX=yes|no|ok|cancel|ask` (default `ask`): it returns that button if it exists for the `uType`, otherwise the default button, and logs it to stderr. The startup question `0x40014` (low disk space, `0xee8888`) requires `yes` to continue.
 - Local configuration lives in `~/Library/Application Support/MackyGames/TheSims2/launch.cfg` (outside git).
 - Saved games and user files go straight to `~/Documents/Games/The Sims 2/` via `macky::ConfigureGameSaveRoot("The Sims 2", "EA Games/The Sims 2")` (with `Keep Downloaded` in iCloud).
@@ -135,10 +135,10 @@ MTL_HUD_ENABLED=1 MACKY_PANTALLA_COMPLETA=1 build/TheSims2.app/Contents/MacOS/Th
 
 The system lives in `macky-core` (see its `AGENTS.md` and `infra/cache-worker/README.md`); here it is only wired up, in `src/main.cpp`, with `game_id = "sims2-mac"`:
 
-- **Uploads off for now (2026-12-02, Esteban's decision):** `kDefaultSharedCacheUrl` is empty. Without a URL there is no dialog, no menu item, no uploads and no seeds. Data is merged by hand with `importar_datos_amigos` after each run; this resumes when the repos go up to GitHub. To test it: `cache_url=https://macky-cache.mackygames.workers.dev` in `~/Library/Application Support/MackyGames/TheSims2/launch.cfg`; `semilla_url=` only if the seed comes from another source (default `<cache_url>/v1/seed/sims2-mac/<sha256 of the exe>/`).
+- **Uploads off for now (2026-12-02, Esteban's decision):** `kDefaultSharedCacheUrl` is empty. Without a URL there is no dialog, no menu item, no uploads and no seeds. Data is merged by hand with `import_friend_data` after each run; this resumes when the repos go up to GitHub. To test it: `cache_url=https://macky-cache.mackygames.workers.dev` in `~/Library/Application Support/MackyGames/TheSims2/launch.cfg`; `semilla_url=` only if the seed comes from another source (default `<cache_url>/v1/seed/sims2-mac/<sha256 of the exe>/`).
 - **`coverage=1` in `launch.cfg`:** records coverage without `MACKY_COVERAGE` (in `.../TheSims2/coverage-rld-s2mg`). The test copies handed out to friends have it on.
 - **Consent:** a one-time dialog ("Share your build cache?", buttons "Share" and "Don't share" with no default button; Esc = Don't share; after a No it never asks again), in `cache_compartida.cfg`; reversible in *Help > Share build cache*. It is sent only on a normal exit (the game quit through its menu or the window was closed), never after a crash.
-- **Data that reaches this repo** with `macky-core/tools/importar_datos_amigos --desde-r2 --juego sims2-mac --apply`: `data/pso_manifest.tsv` and `data/coverage/<sha256>/`. `data/exe_sha256.txt` is the Worker's allow list (`scripts/sincronizar_juegos.py`).
+- **Data that reaches this repo** with `macky-core/tools/import_friend_data --from-r2 --game sims2-mac --apply`: `data/pso_manifest.tsv` and `data/coverage/<sha256>/`. `data/exe_sha256.txt` is the Worker's allow list (`scripts/sincronizar_juegos.py`).
 - **Signed seed:** on launch it downloads `version.json` and the companion files; if there is new coverage it leaves `cache_compartida/recompilar.flag` in that folder (`on_seed` hook; wiring it to the `.dylib` rebuild in "Preparing the game" is still missing: open).
 
 ## Languages (app and game)

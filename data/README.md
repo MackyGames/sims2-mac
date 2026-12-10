@@ -11,8 +11,8 @@ Performance seeds for The Sims 2. Only copyright-free metadata: hashes and numbe
 They are filled from the zips produced by **Help > Send performance data…**:
 
 ```bash
-../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac          # preview
-../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac --apply  # writes here
+../macky-core/tools/import_friend_data ~/Downloads/zips-amigos --game sims2-mac          # preview
+../macky-core/tools/import_friend_data ~/Downloads/zips-amigos --game sims2-mac --apply  # writes here
 ```
 
 Details and how to ask for them: section *How to run it* of [`../AGENTS.md`](../AGENTS.md#how-to-run-it).

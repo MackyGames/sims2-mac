@@ -4,7 +4,7 @@ A script (*guion*) is a text file that the game runs by itself, step by step (wa
 
 ```bash
 cd /Users/eloboguerrero/GitHub/MackyGames/sims2-mac
-../macky-core/tools/macky correr build/TheSims2.app --env MACKY_GUION=$PWD/guiones/abrir_barrio.txt --hasta "MACKY_GUION fin" --fallo "MACKY_GUION .* fallo" --max 300
+../macky-core/tools/macky run build/TheSims2.app --env MACKY_GUION=$PWD/guiones/abrir_barrio.txt --until "MACKY_GUION fin" --fail "MACKY_GUION .* fallo" --max 300
 ```
 
 - Captures go to `/tmp/macky_guion/` (change it with `--env MACKY_GUION_SALIDA=<folder>`); never into the repo.
