@@ -4,7 +4,7 @@ Native port of *The Sims 2* (base game, expansion packs and stuff packs, Direct3
 
 ## Status
 
-In development: the neighborhood runs live on native Metal 4. Details in [AGENTS.md](AGENTS.md) and the plan in [PLAN.md](PLAN.md).
+In development: the neighborhood runs live on native Metal 4 with native ARM64 code, spatial audio, direct full screen and macOS Game Mode. Details in [AGENTS.md](AGENTS.md) and the plan in [PLAN.md](PLAN.md).
 
 ## What you need
 

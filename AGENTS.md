@@ -6,7 +6,16 @@ First read the org rules in `../AGENTS.md` and the symptom index in `../macky-co
 
 ## Status
 
-**Pleasantview 3D running live on native Apple Silicon Metal 4** (no Rosetta or Wine, `draws=1400..4398 gpu=draws cpu=0 fallbacks=0`, green grass, clean streets, water with reflections, houses, trees, CoreAudio audio, the whole neighborhood UI and the Families panel). Built against `macky-core` `bbc4f41` (D3D9 P0 + P1 + Batches 11-A, 11-B, 12 and 13 + ~100 % coverage of the x86/x87/SSE/SSE2/SSE3 opcodes of `Sims2EP9.exe`), **23/23 `ctest` green**, and a local `sims2_native.dylib` with **18,782 ARM64 functions** (coverage of 772,978 instructions). See immediate pending items in [KANBAN.md](KANBAN.md).
+**Pleasantview 3D running live on native Apple Silicon Metal 4** (no Rosetta or Wine: green grass, clean streets, water with reflections, houses, trees, CoreAudio audio, the whole neighborhood UI and the Families panel). As of 2026-12-09 (`main`: `macky-core` `23f434d`, `sims2-mac` `66014f1`):
+
+- **Native module:** `sims2_native.dylib` has **42,335 native functions** (ABI `0xa6f3e4f8`, built in about 77 s). Live: about **590 M x86 steps/s with 1.3 % interpreted**. A module with a stale ABI leaves everything in the interpreter (about 49 M steps/s), so check this first if the game is slow.
+- **Spatial audio:** verified live; with 5.1, the mix goes through `AUSpatialMixer` (`macky-core` `c855530`).
+- **UI:** click sounds work, clicks land where the pointer is, and Cmd+A works in text fields.
+- **Game Mode:** macOS turns it on in native full screen; `LSSupportsGameMode` comes from `macky_game_info_plist()` (`macky-core` `89ce071`).
+- **Direct full screen:** no bars and the Metal HUD says `Direct` (`macky-core` `2e8b7e0`, `sims2-mac` `0195326`).
+- **Tests:** `ctest` **7/7** here (`macky-core`'s tests are not included by default); `macky-core`'s `probar` **67/67** in all three modes.
+
+Pending work is on the [project board](https://github.com/orgs/MackyGames/projects/3).
 
 **Agreed order:** we work with `~/Downloads/rld-s2mg/Sims2EP9.exe` (paired with EA's data) until the game opens and passes every test. No DRM mechanism is touched before that; afterwards come, in this order, Steam, EA and SecuROM/disc check. If something fails inside that exe's SecuROM code, it is an interpreter bug.
 
@@ -51,6 +60,13 @@ git add data && git commit    # data/pso_manifest.tsv and data/coverage/<sha256>
 
 ```bash
 MACKY_DEV_CONSOLE=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live.log 2>&1 &
+```
+
+- **Full screen:** the green button or Ctrl+Cmd+F enters native full screen (Game Mode and `Direct`). At startup the first of these that is set wins: `MACKY_PANTALLA_COMPLETA=1|0`, `pantalla_completa=1|0` in `launch.cfg`, how the game was at its last normal exit (`pantalla_completa.cfg`), and otherwise a window. Details in `../macky-core/docs/modo-juego.md`.
+- **Metal HUD:** `MTL_HUD_ENABLED=1` shows it; in full screen the presentation line must say `Direct`, and the log prints `[present] pantalla completa: Direct (sin compositor)`.
+
+```bash
+MTL_HUD_ENABLED=1 MACKY_PANTALLA_COMPLETA=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live.log 2>&1 &
 ```
 
 - **Measure the neighborhood hands-free:** `MACKY_AUTOCLICK="<virtual s>:<x>,<y>;..."` left-clicks at game coordinates when the virtual clock passes each time (measurement only), and `MACKY_PERF_LOG=5` prints every 5 wall-clock seconds steps/s, Present/s (with `MACKY_DEV_CONSOLE=1`), virtual/wall and % interpreted. With the 1552×1008 window, the neighborhood selector appears around t≈88 s: `95:1062,476` goes to the Pleasantview page and `100:585,483` opens it (the neighborhood draws around t≈115 s).
