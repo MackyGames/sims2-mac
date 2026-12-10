@@ -6,7 +6,7 @@ First read the org rules in `../AGENTS.md` and the symptom index in `../macky-co
 
 ## Status
 
-**Pleasantview 3D running live on native Apple Silicon Metal 4** (no Rosetta or Wine, `draws=1400..4398 gpu=draws cpu=0 fallbacks=0`, green grass, clean streets, water with reflections, houses, trees, CoreAudio audio, the whole neighborhood UI and the Families panel). Built against `macky-core` `bbc4f41` (D3D9 P0 + P1 + Batches 11-A, 11-B, 12 and 13 + ~100 % coverage of the x86/x87/SSE/SSE2/SSE3 opcodes of `Sims2EP9.exe`), **23/23 `ctest` green**, and a local `sims2_native.dylib` with **18,782 ARM64 functions** (coverage of 772,978 instructions). See immediate pending items in [KANBAN.md](KANBAN.md).
+**Pleasantview 3D running live on native Apple Silicon Metal 4** (no Rosetta or Wine, `draws=1400..4398 gpu=draws cpu=0 fallbacks=0`, green grass, clean streets, water with reflections, houses, trees, CoreAudio audio, the whole neighborhood UI and the Families panel). Built against `macky-core` `bbc4f41` (D3D9 P0 + P1 + Batches 11-A, 11-B, 12 and 13 + ~100 % coverage of the x86/x87/SSE/SSE2/SSE3 opcodes of `Sims2EP9.exe`), **23/23 `ctest` green**, and a local `sims2_native.dylib` with **18,782 ARM64 functions** (coverage of 772,978 instructions). Pending work is in the [sims2-mac Project](https://github.com/orgs/MackyGames/projects/3).
 
 **Agreed order:** we work with `~/Downloads/rld-s2mg/Sims2EP9.exe` (paired with EA's data) until the game opens and passes every test. No DRM mechanism is touched before that; afterwards come, in this order, Steam, EA and SecuROM/disc check. If something fails inside that exe's SecuROM code, it is an interpreter bug.
 
