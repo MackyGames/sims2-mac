@@ -8,7 +8,7 @@ cd /Users/eloboguerrero/GitHub/MackyGames/sims2-mac
 ```
 
 - Captures go to `/tmp/macky_guion/` (change it with `--env MACKY_GUION_SALIDA=<folder>`); never into the repo.
-- `clic` coordinates are the game's for the 1552×1008 window. On another display the window size changes and they have to be measured again.
+- `clic` coordinates are the game's for a 1604×1008 window (1552×1008 before `0195326`; the UI is centered, so a different width shifts x by half the difference). On another display the window size changes and they must be measured again.
 - `salir` (and any failure) closes the game as SIGTERM: it saves HKCU, stops the emulator and writes the coverage. It does not save the game.
 - Sims 2's own states for `esperar_estado`: `juego` (the emulator is already running) and `dibujando` (first frame with drawing).
 

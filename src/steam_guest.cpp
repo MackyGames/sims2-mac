@@ -2,6 +2,7 @@
 
 #include "sims2/sources.hpp"
 
+#include "macky/game_launch.hpp"
 #include "macky/image_snapshot.hpp"
 #include "macky/steam_bridge/steamclient_x86.hpp"
 #include "macky/x86_hybrid.hpp"
@@ -13,12 +14,12 @@ constexpr const char* kDevExeSha256 = "94ca5098cc5d715d883304e6850d4ab043c47cc4c
 
 std::string CoverageDirName(const std::string& exe_sha256) {
     if (exe_sha256.empty() || exe_sha256 == kDevExeSha256) return "coverage-rld-s2mg";
-    return "coverage-" + exe_sha256.substr(0, 16);
+    return macky::game::PerExeName("coverage", "", exe_sha256);
 }
 
 std::string NativeModuleName(const std::string& exe_sha256) {
     if (exe_sha256.empty() || exe_sha256 == kDevExeSha256) return "sims2_native.dylib";
-    return "sims2_native-" + exe_sha256.substr(0, 16) + ".dylib";
+    return macky::game::PerExeName("sims2_native", ".dylib", exe_sha256);
 }
 
 SteamGuestReport PrepareSteamGuest(macky::X86HybridExecutor& exec, const SteamGuestSetup& setup) {

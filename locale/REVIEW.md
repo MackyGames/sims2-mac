@@ -35,4 +35,4 @@ What to watch closely: technical terms deliberately left in English (shaders, pi
 
 ## New keys: "Preparing the game" (2026-12-01)
 
-`sims2.boot.prepare_first_time` in the 22 languages, translated by Claude from English, **all to review**. Check: that "Command Line Tools" and the **I** / Space key are understood, and that the waiting text does not get cut off in `de`, `fi`, `hu`.
+`sims2.boot.prepare_first_time` (now `macky.prepare.first_time` in macky-core) in the 22 languages, translated by Claude from English, **all to review**. Check: that "Command Line Tools" and the **I** / Space key are understood, and that the waiting text does not get cut off in `de`, `fi`, `hu`.

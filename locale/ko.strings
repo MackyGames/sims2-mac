@@ -21,4 +21,3 @@ sims2.hybrid.steps = x86 ({0}스텝): {1}
 sims2.hybrid.steps_decrypted = x86 ({0}스텝, .text 복호화됨): {1}
 sims2.hybrid.map_error = PE32를 가상 메모리에 매핑하는 중 오류가 발생했습니다
 sims2.hybrid.header_error = PE32 헤더를 읽는 중 오류가 발생했습니다
-sims2.boot.prepare_first_time = 처음 한 번만: 이 Mac용 빠른 버전을 만들고 있어요. 다음부터는 바로 시작돼요.
