@@ -33,7 +33,6 @@ target_link_libraries(sims2_data
 
 add_executable(TheSims2 MACOSX_BUNDLE
     src/main.cpp
-    src/prepare_screen.cpp
     src/boot_style.mm
     src/boot_screen_sims2.mm
 )

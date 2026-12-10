@@ -21,4 +21,3 @@ sims2.hybrid.steps = x86（{0} 步）：{1}
 sims2.hybrid.steps_decrypted = x86（{0} 步，.text 已解密）：{1}
 sims2.hybrid.map_error = 将 PE32 映射到虚拟内存时出错
 sims2.hybrid.header_error = 读取 PE32 头时出错
-sims2.boot.prepare_first_time = 仅首次：正在为这台 Mac 构建游戏的快速版本。之后的启动会立即完成。

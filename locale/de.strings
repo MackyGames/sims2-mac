@@ -21,4 +21,3 @@ sims2.hybrid.steps = x86 ({0} Schritte): {1}
 sims2.hybrid.steps_decrypted = x86 ({0} Schritte, .text entschlüsselt): {1}
 sims2.hybrid.map_error = Fehler beim Abbilden der PE32 im virtuellen Speicher
 sims2.hybrid.header_error = Fehler beim Lesen des PE32-Headers
-sims2.boot.prepare_first_time = Nur beim ersten Mal: Die schnelle Version des Spiels wird für diesen Mac gebaut. Spätere Starts sind sofort bereit.

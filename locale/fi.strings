@@ -21,4 +21,3 @@ sims2.hybrid.steps = x86 ({0} askelta): {1}
 sims2.hybrid.steps_decrypted = x86 ({0} askelta, .text purettu): {1}
 sims2.hybrid.map_error = Virhe yhdistettäessä PE32:ta virtuaalimuistiin
 sims2.hybrid.header_error = Virhe luettaessa PE32-otsikkoa
-sims2.boot.prepare_first_time = Vain ensimmäisellä kerralla: pelin nopeaa versiota rakennetaan tälle Macille. Seuraavat käynnistykset ovat välittömiä.

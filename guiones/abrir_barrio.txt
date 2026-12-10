@@ -2,19 +2,19 @@
 # Uso (ver guiones/README.md):
 #   ../macky-core/tools/macky correr build/TheSims2.app --env MACKY_GUION=$PWD/guiones/abrir_barrio.txt \
 #     --hasta "MACKY_GUION fin" --fallo "MACKY_GUION .* fallo" --max 300
-# Coordenadas del juego para la ventana de 1552x1008 (las mismas de MACKY_AUTOCLICK en AGENTS.md).
+# Game coordinates for the 1604x1008 window (since 0195326, full screen without bars; 1552x1008 before).
 
 tope 120s
 esperar_estado dibujando     # primer cuadro con dibujo (logo de EA)
 esperar 95s                  # reloj virtual: el selector de barrios aparece hacia t~88 s
 captura sims2_selector.png
-clic 1062 476                # pagina de Pleasantview
+clic 1088 476                # Pleasantview page
 esperar 5s
 captura sims2_pagina2.png
-clic 585 483                 # Vista Gentil (Pleasantview): abre su ficha
+clic 611 483                 # Pleasantview: opens its card
 esperar 3s
 captura sims2_ficha.png
-clic 730 731                 # boton Jugar de la ficha
+clic 756 731                 # the card's Play button
 esperar_draws 1000 120s      # el barrio dibuja 1400..4398 draws por cuadro; la carga dibuja ~50
 esperar 120 cuadros          # que asiente (texturas y camara)
 captura sims2_pleasantview.png
