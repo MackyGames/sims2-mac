@@ -26,3 +26,15 @@ re/
 
 # Arte del icono: sale de la copia del juego del usuario
 resources/AppIcon.icon/Assets/
+
+# Base MackyGames (macky-core/tools/plantillas/gitignore-juego)
+game/
+*.pdb
+*.bin
+!data/**/*.bin
+*.iso
+*.mdf
+dist/
+*.app/
+.claude/worktrees/
+__pycache__/
