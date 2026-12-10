@@ -16,7 +16,7 @@ First read the org rules in `../AGENTS.md` and the symptom index in `../macky-co
 - **Direct full screen:** no bars and the Metal HUD says `Direct` (`macky-core` `2e8b7e0`, `sims2-mac` `0195326`).
 - **Tests:** `ctest` **7/7** here (`macky-core`'s tests are not included by default); `macky-core`'s `probar` **67/67** in all three modes.
 
-Pending work is on the [project board](https://github.com/orgs/MackyGames/projects/3).
+Pending work is in the [sims2-mac Project](https://github.com/orgs/MackyGames/projects/3).
 
 **Agreed order:** we work with `~/Downloads/rld-s2mg/Sims2EP9.exe` (paired with EA's data) until the game opens and passes every test. No DRM mechanism is touched before that; afterwards come, in this order, Steam, EA and SecuROM/disc check. If something fails inside that exe's SecuROM code, it is an interpreter bug.
 
@@ -48,13 +48,16 @@ build/macky_core/macky_recomp ~/Downloads/rld-s2mg/Sims2EP9.exe \
 - **Performance data from friends** (pipelines and coverage, NX2Apple style: `pso_user.tsv` → `pso_manifest.tsv` per game). Generic module `macky/diag_export.hpp` from `macky-core`; no network, the friend sends the zip themselves.
   1. **Ask for it like this:** "Open The Sims 2, play for 15-20 minutes (neighborhood, houses, build and buy, no odd stutters), close it, open it again and go to **Help > Send performance data…**. It leaves a `.zip` on your Desktop; send it to me." The coverage map only exists if the game ran with `MACKY_COVERAGE="$HOME/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg"` and it is written when the game closes; pipelines are always saved.
   2. **The zip** (all metadata): `info.txt` (exe SHA-256, versions, Mac/GPU/macOS), `pso_user.tsv`, `coverage/exec.bin` + `coverage/edges.txt` and `log.txt` without personal paths.
-  3. **Import** (a folder with the zips or loose zips; first without `--apply` to see what each friend contributes; needs `macky_pso_seed` built):
+  3. **Import** (a folder with the zips or loose zips; first without `--apply` to see what each friend contributes). The importer needs `macky_pso_seed`, which games do not build by default: build it in `build/` and pass its path.
 
 ```bash
-../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac            # preview
-../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac --apply    # writes data/
-git add data && git commit    # data/pso_manifest.tsv and data/coverage/<sha256>/; never the zip or the log
+cmake --build build --target macky_pso_seed
+../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac --pso-seed build/macky_core/macky_pso_seed            # preview
+../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac --pso-seed build/macky_core/macky_pso_seed --apply    # writes data/
+git add data && git commit    # on a branch, then a PR; data/pso_manifest.tsv and data/coverage/<sha256>/, never the zip or the log
 ```
+
+  After a local run, make the zip yourself once the game has closed: `info.txt` (`format=macky-diag-1`, `game=sims2-mac`, `exe_sha256=` from `data/exe_sha256.txt`), `pso_user.tsv` (from `~/Library/Application Support/MackyGames/The Sims 2/shader_cache/`) and `coverage/exec.bin` + `coverage/edges.txt` (from `~/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg/`). Import it with the same command.
 
   The importer rejects zips with another exe (`data/exe_sha256.txt`), unexpected files, broken edges or coverage of a different size; it drops corrupt pipeline lines and deduplicates. Afterwards rebuild the `.app` (CMake copies `data/pso_manifest.tsv` to `Resources/`) and regenerate the `.dylib` with `macky_recomp --coverage data/coverage/<sha256>`.
 

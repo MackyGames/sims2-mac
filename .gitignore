@@ -10,8 +10,9 @@
 *.ico
 *.icns
 
-# Compilados y caches locales
+# Build output and local caches
 build/
+build-*/
 .DS_Store
 *.metallib
 *.o
