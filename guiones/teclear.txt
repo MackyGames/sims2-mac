@@ -1,0 +1,29 @@
+# Types non-Latin text into the cheat console (Ctrl+Shift+C) on the neighborhood picker in one language,
+# captures it, then opens a neighborhood (the game keeps running after the text). Each language's ANSI page
+# keeps its own characters and turns the rest into '?': ru "Яя", ja "Яя あ 中", ko "Яя あ 한 中",
+# zh-Hans "Яя あ 中", zh-Hant "中", th "ก". The console's font is ASCII only: a character that arrived draws
+# as a blank, one that did not draws as '?'.
+#   ../macky-core/tools/macky correr build/TheSims2.app --env MACKY_LANG=ja \
+#     --env MACKY_GUION=$PWD/guiones/teclear.txt --env MACKY_GUION_SALIDA=/tmp/macky_guion/teclear/ja \
+#     --hasta "MACKY_GUION fin" --fallo "MACKY_GUION .* fallo" --max 300
+# Game coordinates for the 1604x1008 window (same clicks as abrir_barrio.txt: Pleasantview).
+
+tope 120s
+esperar_estado dibujando
+esperar 95s                  # neighborhood picker
+tecla Ctrl+Shift+C           # cheat console
+esperar 2s
+escribir "Sims Яя あ 한 中 ก"
+esperar 1s
+captura selector_consola.png
+tecla Escape
+esperar 1s
+clic 1088 476                # Pleasantview page
+esperar 5s
+clic 611 483                 # Pleasantview: opens its card
+esperar 3s
+clic 756 731                 # the card's Play button
+esperar_draws 1000 120s
+esperar 120 cuadros
+captura barrio.png
+salir
