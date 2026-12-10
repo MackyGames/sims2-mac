@@ -37,13 +37,16 @@ build/macky_core/macky_recomp ~/Downloads/rld-s2mg/Sims2EP9.exe \
 - **Datos de rendimiento de amigos** (pipelines y cobertura, al estilo NX2Apple: `pso_user.tsv` → `pso_manifest.tsv` por juego). Módulo genérico `macky/diag_export.hpp` de `macky-core`; sin red, el amigo manda el zip él mismo.
   1. **Pídeselo así:** "Abre The Sims 2, juega 15-20 minutos (barrio, casas, construir y comprar, sin tirones raros), ciérralo, vuelve a abrirlo y ve a **Ayuda > Enviar datos de rendimiento…**. Te deja un `.zip` en el Escritorio; mándamelo." El mapa de cobertura solo existe si se corrió con `MACKY_COVERAGE="$HOME/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg"` y se escribe al cerrar el juego; los pipelines se guardan siempre.
   2. **El zip** (todo metadata): `info.txt` (SHA-256 del exe, versiones, Mac/GPU/macOS), `pso_user.tsv`, `coverage/exec.bin` + `coverage/edges.txt` y `log.txt` sin rutas personales.
-  3. **Importa** (carpeta con los zips o zips sueltos; primero sin `--apply` para ver qué aporta cada amigo, necesita `macky_pso_seed` compilado):
+  3. **Import** (a folder with the zips or loose zips; first without `--apply` to see what each friend contributes). The importer needs `macky_pso_seed`, which games do not build by default: build it in `build/` and pass its path.
 
 ```bash
-../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac            # vista previa
-../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac --apply    # escribe data/
-git add data && git commit    # data/pso_manifest.tsv y data/coverage/<sha256>/; nunca el zip ni el log
+cmake --build build --target macky_pso_seed
+../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac --pso-seed build/macky_core/macky_pso_seed            # preview
+../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac --pso-seed build/macky_core/macky_pso_seed --apply    # writes data/
+git add data && git commit    # on a branch, then a PR; data/pso_manifest.tsv and data/coverage/<sha256>/, never the zip or the log
 ```
+
+  After a local run, make the zip yourself once the game has closed: `info.txt` (`format=macky-diag-1`, `game=sims2-mac`, `exe_sha256=` from `data/exe_sha256.txt`), `pso_user.tsv` (from `~/Library/Application Support/MackyGames/The Sims 2/shader_cache/`) and `coverage/exec.bin` + `coverage/edges.txt` (from `~/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg/`). Import it with the same command.
 
   El importador rechaza zips con otro exe (`data/exe_sha256.txt`), archivos inesperados, aristas rotas o una cobertura de otro tamaño; descarta las líneas de pipeline corruptas y deduplica. Después recompila el `.app` (CMake copia `data/pso_manifest.tsv` a `Resources/`) y regenera el `.dylib` con `macky_recomp --coverage data/coverage/<sha256>`.
 
