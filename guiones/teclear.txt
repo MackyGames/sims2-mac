@@ -1,0 +1,34 @@
+# Types non-Latin text into the family name field of Create a Family in one language and captures it.
+# Each language's ANSI page keeps its own characters and turns the rest into '?' (spaces may not show):
+# ru "Яя ? ? ? ?", ja "Яя あ 中 ? ?", ko "Яя あ 中 한 ?", zh-Hans "Яя あ 中 ? ?", zh-Hant "?? ? 中 ? ?",
+# th "?? ? ? ? ก". Verified live in ja on 2026-12-10: the field draws "Яя あ中??".
+#   ../macky-core/tools/macky correr build/TheSims2.app --env MACKY_LANG=ja \
+#     --env MACKY_GUION=$PWD/guiones/teclear.txt --env MACKY_GUION_SALIDA=/tmp/macky_guion/teclear/ja \
+#     --hasta "MACKY_GUION fin" --fallo "MACKY_GUION .* fallo" --max 500
+# Game coordinates for the 1604x1008 window (same clicks as saltar_video.txt up to Pleasantview).
+
+tope 300s
+esperar_estado dibujando
+esperar 1s
+clic 802 504                 # skips the EA logo video
+esperar 94s                  # neighborhood picker
+clic 1088 476                # Pleasantview page
+esperar 5s
+clic 611 483                 # Pleasantview: opens its card
+esperar 3s
+clic 756 731                 # the card's Play button
+esperar_draws 1000 120s
+esperar 120 cuadros
+clic 54 837                  # Families (neighborhood puck)
+esperar 3s
+clic 282 930                 # Create New Family
+esperar 30s                  # Create a Family loads without presenting frames
+esperar 200 cuadros
+esperar 10s                  # the name panel slides in
+captura familia.png
+clic 340 966                 # family name field
+esperar 1s
+escribir "Яя あ 中 한 ก"
+esperar 2s
+captura apellido.png
+salir
