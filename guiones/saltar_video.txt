@@ -1,8 +1,8 @@
 # abrir_barrio.txt with a click one second after the first frame (skips the EA logo video).
 # sims2_selector.png must show the selector, never a neighborhood opened by that click.
 # Usage (see guiones/README.md):
-#   ../macky-core/tools/macky correr build/TheSims2.app --env MACKY_GUION=$PWD/guiones/saltar_video.txt \
-#     --hasta "MACKY_GUION fin" --fallo "MACKY_GUION .* fallo" --max 300
+#   ../macky-core/tools/macky run build/TheSims2.app --env MACKY_GUION=$PWD/guiones/saltar_video.txt \
+#     --until "MACKY_GUION fin" --fail "MACKY_GUION .* fallo" --max 300
 # Game coordinates for the 1604x1008 window (since 0195326, full screen without bars).
 
 tope 120s

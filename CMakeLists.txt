@@ -110,7 +110,7 @@ macky_bundle_locale(TheSims2 GAME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/locale")
 macky_bundle_recomp(TheSims2 COVERAGE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data/coverage")
 
 # Seed pipeline list (keys only: shader hashes and state, no game bytes): the first start of a new
-# user already arrives compiled. Imported from friends' zips with macky-core/tools/importar_datos_amigos.
+# user already arrives compiled. Imported from friends' zips with macky-core/tools/import_friend_data.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/data/pso_manifest.tsv")
     add_custom_command(TARGET TheSims2 POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
