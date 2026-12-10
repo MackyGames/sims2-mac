@@ -1,18 +1,18 @@
 # data/
 
-Semillas de rendimiento de The Sims 2. Solo metadata sin copyright: hashes y números, nunca bytes del juego, shaders traducidos ni `.dylib`.
+Performance seeds for The Sims 2. Only copyright-free metadata: hashes and numbers, never game bytes, translated shaders or `.dylib` files.
 
-| Archivo | Qué es |
+| File | What it is |
 |---|---|
-| `pso_manifest.tsv` | Claves de pipelines (hashes del bytecode D3D9 original + estado). `CMakeLists.txt` lo copia a `Resources/pso_manifest.tsv` del bundle: el primer arranque de un usuario nuevo ya llega con la lista. |
-| `coverage/<sha256>/` | `exec.bin` (bitmap de instrucciones ejecutadas) y `edges.txt` (aristas call/icall/ijmp/ret/br) del exe con ese SHA-256. Alimentan `macky_recomp --coverage`. |
-| `exe_sha256.txt` | Exes que el importador acepta. |
+| `pso_manifest.tsv` | Pipeline keys (hashes of the original D3D9 bytecode + state). `CMakeLists.txt` copies it to the bundle's `Resources/pso_manifest.tsv`: a new user's first launch already arrives with the list. |
+| `coverage/<sha256>/` | `exec.bin` (bitmap of executed instructions) and `edges.txt` (call/icall/ijmp/ret/br edges) of the exe with that SHA-256. They feed `macky_recomp --coverage`. |
+| `exe_sha256.txt` | Exes the importer accepts. |
 
-Se llenan con los zips de **Ayuda > Enviar datos de rendimiento…**:
+They are filled from the zips produced by **Help > Send performance data…**:
 
 ```bash
-../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac          # vista previa
-../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac --apply  # escribe aquí
+../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac          # preview
+../macky-core/tools/importar_datos_amigos ~/Downloads/zips-amigos --juego sims2-mac --apply  # writes here
 ```
 
-Detalle y cómo pedirlos: sección *Cómo correrlo* de [`../AGENTS.md`](../AGENTS.md).
+Details and how to ask for them: section *How to run it* of [`../AGENTS.md`](../AGENTS.md#how-to-run-it).

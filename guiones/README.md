@@ -1,17 +1,17 @@
-# Guiones de prueba de The Sims 2
+# The Sims 2 test scripts
 
-Un guion es un archivo de texto que el juego ejecuta solo, paso a paso (esperar, clic, tecla, captura, salir), y que deja una línea `MACKY_GUION paso N ok|fallo` por paso en el log. Formato completo y plantilla para otros juegos: `../macky-core/docs/guion.md`.
+A script (*guion*) is a text file that the game runs by itself, step by step (wait, click, key, capture, quit), and that leaves one `MACKY_GUION paso N ok|fallo` line per step in the log. Full format and a template for other games: `../macky-core/docs/guion.md`.
 
 ```bash
 cd /Users/eloboguerrero/GitHub/MackyGames/sims2-mac
 ../macky-core/tools/macky correr build/TheSims2.app --env MACKY_GUION=$PWD/guiones/abrir_barrio.txt --hasta "MACKY_GUION fin" --fallo "MACKY_GUION .* fallo" --max 300
 ```
 
-- Las capturas quedan en `/tmp/macky_guion/` (cámbialo con `--env MACKY_GUION_SALIDA=<carpeta>`); nunca en el repo.
-- Las coordenadas de `clic` son las del juego para la ventana de 1552×1008. En otra pantalla cambia el tamaño de la ventana y hay que medirlas de nuevo.
-- `salir` (y cualquier fallo) cierra el juego como SIGTERM: guarda HKCU, detiene el emulador y escribe la cobertura. No guarda la partida.
-- Estados propios de Sims 2 para `esperar_estado`: `juego` (el emulador ya corre) y `dibujando` (primer cuadro con dibujo).
+- Captures go to `/tmp/macky_guion/` (change it with `--env MACKY_GUION_SALIDA=<folder>`); never into the repo.
+- `clic` coordinates are the game's for the 1552×1008 window. On another display the window size changes and they have to be measured again.
+- `salir` (and any failure) closes the game as SIGTERM: it saves HKCU, stops the emulator and writes the coverage. It does not save the game.
+- Sims 2's own states for `esperar_estado`: `juego` (the emulator is already running) and `dibujando` (first frame with drawing).
 
-| Guion | Qué prueba |
+| Script | What it tests |
 |---|---|
-| `abrir_barrio.txt` | Arranque → selector de barrios (captura) → abre Pleasantview → barrio con >1000 draws (captura) → salir |
+| `abrir_barrio.txt` | Launch → neighborhood selector (capture) → opens Pleasantview → neighborhood with >1000 draws (capture) → quit |
