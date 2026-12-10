@@ -1,0 +1,26 @@
+# Opens The Sims 2 in one language and captures the screens with the most text: the loading screen
+# (tips), the neighborhood picker, Pleasantview's card and the neighborhood view with its panel.
+# Pick the language with MACKY_LANG (never saved) and keep each language in its own folder:
+#   ../macky-core/tools/macky correr build/TheSims2.app --env MACKY_LANG=ja \
+#     --env MACKY_GUION=$PWD/guiones/idioma.txt --env MACKY_GUION_SALIDA=/tmp/macky_guion/idioma/ja \
+#     --hasta "MACKY_GUION fin" --fallo "MACKY_GUION .* fallo" --max 300
+# Game coordinates for the 1552x1008 window (the same as abrir_barrio.txt). On a 1604x1008 window the same
+# clicks open Riverblossom Hills instead of Pleasantview: still fine here, any card and neighborhood has text.
+# The capture at 40 s can still be the intro movie; the picker, card and neighborhood are the ones to check.
+
+tope 120s
+esperar_estado dibujando     # first drawn frame (EA logo)
+esperar 40s                  # virtual clock: loading screen with a tip
+captura carga.png
+esperar 55s                  # the neighborhood picker shows up around t~88 s
+captura selector.png
+clic 1062 476                # Pleasantview's page
+esperar 5s
+clic 585 483                 # Pleasantview: opens its card
+esperar 3s
+captura ficha.png
+clic 730 731                 # Play button on the card
+esperar_draws 1000 120s      # the neighborhood draws 1400..4398 draws per frame; loading draws ~50
+esperar 120 cuadros          # let textures and camera settle
+captura barrio.png
+salir
