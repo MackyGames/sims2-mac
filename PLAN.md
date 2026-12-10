@@ -1,43 +1,43 @@
-# sims2-mac — Plan de Arquitectura
+# sims2-mac — Architecture Plan
 
-Port nativo de *The Sims 2* (juego base, todas las expansiones y packs de accesorios) para Apple Silicon sobre Metal.
-
----
-
-## 🎯 Objetivo
-Superar definitivamente las limitaciones de la antigua versión de Aspyr para Mac (que nunca recibió expansiones clave como *Y sus Hobbies* o *Comparten Piso*, y sufre de fallos gráficos en Apple Silicon) ejecutando los binarios completos de PC sobre Metal.
+Native port of *The Sims 2* (base game, all expansion packs and stuff packs) for Apple Silicon on Metal.
 
 ---
 
-## 💎 Desafíos Específicos y Soluciones
-1. **Detección de GPU y Graphic Rules:**
-   * En PC, *The Sims 2* lee `Graphics Rules.sgr` y `Video Cards.sgr` para configurar las opciones visuales según el fabricante de la tarjeta gráfica.
-   * `macky-core` reportará al juego un perfil de tarjeta compatible con Direct3D 9 de alta gama, habilitando sombras suaves, reflejos de agua y resolución máxima sin el clásico bug de sombras negras cuadradas.
-2. **Estructura de Expansiones Acumulativa:**
-   * En *The Sims 2*, cada expansión corre sobre el ejecutable de la última expansión instalada (`Sims2EP9.exe` para Mansiones y Jardines). El pipeline se enfoca en ese ejecutable maestro mientras lee los activos `.package` de todas las carpetas anteriores.
-3. **The Sims: Historias de la Vida (Life Stories):**
-   * Es un ejecutable independiente optimizado para portátiles y vive en su propio repo, [`simslifestories-mac`](../simslifestories-mac/). Lo que necesite de `macky-core` lo reusa desde ahí; no se copia código entre repos.
+## 🎯 Goal
+Definitively overcome the limitations of Aspyr's old Mac version (which never received key expansions such as *FreeTime* or *Apartment Life*, and suffers from graphics glitches on Apple Silicon) by running the full PC binaries on Metal.
 
 ---
 
-## 💻 Stack Tecnológico
-* **Lenguaje:** C++17 sobre `macky-core`.
-* **Motor Base:** `macky-core` (Direct3D 9 sobre Metal).
-* **Entrada de Datos:** Discos originales o archivos de instalación de The Sims 2: Ultimate Collection.
+## 💎 Specific Challenges and Solutions
+1. **GPU detection and Graphics Rules:**
+   * On PC, *The Sims 2* reads `Graphics Rules.sgr` and `Video Cards.sgr` to configure the visual options according to the graphics card vendor.
+   * `macky-core` will report to the game a high-end Direct3D 9 compatible card profile, enabling soft shadows, water reflections and maximum resolution without the classic black square shadows bug.
+2. **Cumulative expansion structure:**
+   * In *The Sims 2*, every expansion runs on the executable of the latest installed expansion (`Sims2EP9.exe` for Mansion & Garden Stuff). The pipeline focuses on that master executable while it reads the `.package` assets from all the previous folders.
+3. **The Sims Life Stories:**
+   * It is a standalone executable optimized for laptops and lives in its own repo, [`simslifestories-mac`](../simslifestories-mac/). Whatever it needs from `macky-core` it reuses from there; no code is copied between repos.
 
 ---
 
-## 🚀 Plan de Implementación (MVP en 4 Pasos)
+## 💻 Tech Stack
+* **Language:** C++17 on `macky-core`.
+* **Base engine:** `macky-core` (Direct3D 9 on Metal).
+* **Data input:** Original discs or install files of The Sims 2: Ultimate Collection.
 
-* **Paso 1 (Enlace del Ejecutable Maestro):**
-  * Configurar `macky-core` para interceptar `Sims2EP9.exe` (o `Sims2.exe` base).
-  * Redirigir el guardado de barrios y descargas a `~/Documents/Games/The Sims 2/` (marcada como "Keep Downloaded" en iCloud).
-* **Paso 2 (Shaders de Simulación e Iluminación):**
-  * Mapear los shaders de piel, ropa y ciclos de día/noche a Metal.
-* **Paso 3 (Expansiones y Audio/Video):**
-  * Verificar carga secuencial de archivos `.package` y redirección de audio (`dsound.dll` + `winmm.dll`) y video (`avifil32.dll`, `msvfw32.dll`, `vp6vfw.dll`).
-* **Paso 4 (Empaquetado `.app` Autónomo):**
-  * Generar `TheSims2.app` con soporte de pantalla completa y Retina para pantallas de MacBook Pro.
-* **Paso 5 (Herramientas complementarias):**
-  * Soportar ejecución de **The Sims 2 Body Shop** (`TS2BodyShop.exe`, incluido en copias físicas / *Ultimate Collection* de EA; ausente en Steam *Legacy Collection*) sobre `macky-core`.
-  * Reimplementar un instalador nativo de `.Sims2Pack` hacia `~/Documents/Games/The Sims 2/Downloads/` copiando fielmente el diseño de UI de `PackageInstaller.exe`.
+---
+
+## 🚀 Implementation Plan (MVP in 4 Steps)
+
+* **Step 1 (Linking the master executable):**
+  * Configure `macky-core` to intercept `Sims2EP9.exe` (or the base `Sims2.exe`).
+  * Redirect neighborhood saves and downloads to `~/Documents/Games/The Sims 2/` (marked "Keep Downloaded" in iCloud).
+* **Step 2 (Simulation and lighting shaders):**
+  * Map the skin, clothing and day/night cycle shaders to Metal.
+* **Step 3 (Expansions and audio/video):**
+  * Verify sequential loading of `.package` files and redirection of audio (`dsound.dll` + `winmm.dll`) and video (`avifil32.dll`, `msvfw32.dll`, `vp6vfw.dll`).
+* **Step 4 (Standalone `.app` packaging):**
+  * Generate `TheSims2.app` with fullscreen and Retina support for MacBook Pro displays.
+* **Step 5 (Companion tools):**
+  * Support running **The Sims 2 Body Shop** (`TS2BodyShop.exe`, included in physical copies / EA's *Ultimate Collection*; absent from the Steam *Legacy Collection*) on `macky-core`.
+  * Reimplement a native `.Sims2Pack` installer into `~/Documents/Games/The Sims 2/Downloads/` faithfully copying the UI design of `PackageInstaller.exe`.
