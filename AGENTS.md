@@ -1,30 +1,41 @@
 # sims2-mac
 
-Primero lee las reglas del org en `../AGENTS.md` y el índice de síntomas en `../macky-core/docs/sintomas.md`.
+First read the org rules in `../AGENTS.md` and the symptom index in `../macky-core/docs/sintomas.md`.
 
 @../AGENTS.md
 
-## Estado
+## Status
 
-**Pleasantview 3D corriendo en vivo sobre Apple Silicon Metal 4 nativo** (sin Rosetta ni Wine, `draws=1400..4398 gpu=draws cpu=0 fallbacks=0`, pasto verde, calles limpias, agua con reflejos, casas, árboles, audio CoreAudio, toda la UI del barrio y panel de Familias). Compilado contra `macky-core` `bbc4f41` (D3D9 P0 + P1 + Lotes 11-A, 11-B, 12 y 13 + ~100 % cobertura de opcodes x86/x87/SSE/SSE2/SSE3 de `Sims2EP9.exe`), **23/23 `ctest` en verde**, y `sims2_native.dylib` local con **18,782 funciones ARM64** (cobertura de 772,978 instrucciones). Ver pendientes inmediatos en [KANBAN.md](KANBAN.md).
+**Pleasantview 3D running live on native Apple Silicon Metal 4** (no Rosetta or Wine: green grass, clean streets, water with reflections, houses, trees, CoreAudio audio, the whole neighborhood UI and the Families panel). As of 2026-12-09 (`main`: `macky-core` `23f434d`, `sims2-mac` `66014f1`):
 
-**Orden acordado:** se trabaja con `~/Downloads/rld-s2mg/Sims2EP9.exe` (emparejado con los datos de EA) hasta que el juego abra y pase todas las pruebas. Ningún mecanismo de DRM se toca antes; después van, en este orden, Steam, EA y SecuROM/chequeo de disco. Si algo falla dentro del código de SecuROM de ese exe, es un bug del intérprete.
+- **Native module:** `sims2_native.dylib` has **42,335 native functions** (ABI `0xa6f3e4f8`, built in about 77 s). Live: about **590 M x86 steps/s with 1.3 % interpreted**. A module with a stale ABI leaves everything in the interpreter (about 49 M steps/s), so check this first if the game is slow.
+- **Module frozen (Esteban, 2026-12-09):** it works very well, so keep it. Do not regenerate or replace it, keep `native_module=` in `launch.cfg`, and do not move Sims 2 to `macky-core`'s coverage-free translation; revisit once that translator is stable. Warn him before any `macky-core` change to the module ABI reaches this game.
+- **Spatial audio:** verified live; with 5.1, the mix goes through `AUSpatialMixer` (`macky-core` `c855530`).
+- **UI:** click sounds work, clicks land where the pointer is, and Cmd+A works in text fields.
+- **Game Mode:** macOS turns it on in native full screen; `LSSupportsGameMode` comes from `macky_game_info_plist()` (`macky-core` `89ce071`).
+- **Direct full screen:** no bars and the Metal HUD says `Direct` (`macky-core` `2e8b7e0`, `sims2-mac` `0195326`).
+- **Tests:** `ctest` **7/7** here (`macky-core`'s tests are not included by default); `macky-core`'s `probar` **67/67** in all three modes.
 
-## Cómo correrlo
+Pending work is in the [sims2-mac Project](https://github.com/orgs/MackyGames/projects/3).
+
+**Agreed order:** we work with `~/Downloads/rld-s2mg/Sims2EP9.exe` (paired with EA's data) until the game opens and passes every test. No DRM mechanism is touched before that; afterwards come, in this order, Steam, EA and SecuROM/disc check. If something fails inside that exe's SecuROM code, it is an interpreter bug.
+
+## How to run it
 
 ```bash
-# Compilar, firmar, registrar en LaunchServices y correr tests
+# Build, sign, register with LaunchServices and run tests
 cd /Users/eloboguerrero/GitHub/MackyGames/sims2-mac
 cmake --build build && codesign --force --deep --sign - build/TheSims2.app && codesign --verify --deep --strict build/TheSims2.app
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f build/TheSims2.app
-# Las pruebas de macky-core no entran por defecto; para incluirlas: cmake -S . -B build -DMACKY_BUILD_TOOLS=ON -DMACKY_BUILD_TESTS=ON
+# macky-core's tests are not included by default; to include them: cmake -S . -B build -DMACKY_BUILD_TOOLS=ON -DMACKY_BUILD_TESTS=ON
 ctest --test-dir build --output-on-failure
 
-# Correr en vivo con log capturado
+# Run live with the log captured
 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live.log 2>&1 &
 
-# Regenerar sims2_native.dylib tras capturar nueva cobertura (corriendo con MACKY_COVERAGE=...)
-cmake --build build --target macky_recomp   # los juegos no la compilan por defecto
+# Regenerate sims2_native.dylib after capturing new coverage (running with MACKY_COVERAGE=...)
+# FROZEN for now (see Status): do not run this over the current module.
+cmake --build build --target macky_recomp   # games do not build it by default
 build/macky_core/macky_recomp ~/Downloads/rld-s2mg/Sims2EP9.exe \
   --coverage "$HOME/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg" \
   --lift-section .securom \
@@ -34,9 +45,9 @@ build/macky_core/macky_recomp ~/Downloads/rld-s2mg/Sims2EP9.exe \
      "$HOME/Library/Application Support/MackyGames/TheSims2/sims2_native.dylib"
 ```
 
-- **Datos de rendimiento de amigos** (pipelines y cobertura, al estilo NX2Apple: `pso_user.tsv` → `pso_manifest.tsv` por juego). Módulo genérico `macky/diag_export.hpp` de `macky-core`; sin red, el amigo manda el zip él mismo.
-  1. **Pídeselo así:** "Abre The Sims 2, juega 15-20 minutos (barrio, casas, construir y comprar, sin tirones raros), ciérralo, vuelve a abrirlo y ve a **Ayuda > Enviar datos de rendimiento…**. Te deja un `.zip` en el Escritorio; mándamelo." El mapa de cobertura solo existe si se corrió con `MACKY_COVERAGE="$HOME/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg"` y se escribe al cerrar el juego; los pipelines se guardan siempre.
-  2. **El zip** (todo metadata): `info.txt` (SHA-256 del exe, versiones, Mac/GPU/macOS), `pso_user.tsv`, `coverage/exec.bin` + `coverage/edges.txt` y `log.txt` sin rutas personales.
+- **Performance data from friends** (pipelines and coverage, NX2Apple style: `pso_user.tsv` → `pso_manifest.tsv` per game). Generic module `macky/diag_export.hpp` from `macky-core`; no network, the friend sends the zip themselves.
+  1. **Ask for it like this:** "Open The Sims 2, play for 15-20 minutes (neighborhood, houses, build and buy, no odd stutters), close it, open it again and go to **Help > Send performance data…**. It leaves a `.zip` on your Desktop; send it to me." The coverage map only exists if the game ran with `MACKY_COVERAGE="$HOME/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg"` and it is written when the game closes; pipelines are always saved.
+  2. **The zip** (all metadata): `info.txt` (exe SHA-256, versions, Mac/GPU/macOS), `pso_user.tsv`, `coverage/exec.bin` + `coverage/edges.txt` and `log.txt` without personal paths.
   3. **Import** (a folder with the zips or loose zips; first without `--apply` to see what each friend contributes). The importer needs `macky_pso_seed`, which games do not build by default: build it in `build/` and pass its path.
 
 ```bash
@@ -48,87 +59,94 @@ git add data && git commit    # on a branch, then a PR; data/pso_manifest.tsv an
 
   After a local run, make the zip yourself once the game has closed: `info.txt` (`format=macky-diag-1`, `game=sims2-mac`, `exe_sha256=` from `data/exe_sha256.txt`), `pso_user.tsv` (from `~/Library/Application Support/MackyGames/The Sims 2/shader_cache/`) and `coverage/exec.bin` + `coverage/edges.txt` (from `~/Library/Application Support/MackyGames/TheSims2/coverage-rld-s2mg/`). Import it with the same command.
 
-  El importador rechaza zips con otro exe (`data/exe_sha256.txt`), archivos inesperados, aristas rotas o una cobertura de otro tamaño; descarta las líneas de pipeline corruptas y deduplica. Después recompila el `.app` (CMake copia `data/pso_manifest.tsv` a `Resources/`) y regenera el `.dylib` con `macky_recomp --coverage data/coverage/<sha256>`.
+  The importer rejects zips with another exe (`data/exe_sha256.txt`), unexpected files, broken edges or coverage of a different size; it drops corrupt pipeline lines and deduplicates. Afterwards rebuild the `.app` (CMake copies `data/pso_manifest.tsv` to `Resources/`) and regenerate the `.dylib` with `macky_recomp --coverage data/coverage/<sha256>`.
 
-- **Consola de desarrollo** (módulo `macky/dev_console.hpp` de `macky-core`): menú View > "Consola de desarrollo" (⌥⌘D), un panel flotante con estado (corriendo / detenido / posiblemente colgado tras 5 s sin avance), pasos/s, FPS y draws por frame, RAM (RSS), último EIP interpretado, si hay código ARM64 nativo activo y la cola del log (200 líneas, botón copiar). Solo existe con el flag; sin él no hay menú, ni hilos, ni pipes. Se activa con `MACKY_DEV_CONSOLE=1` en el entorno o con `dev_console=1` en `launch.cfg`:
+- **Development console** (module `macky/dev_console.hpp` from `macky-core`): menu View > "Development console" (⌥⌘D), a floating panel with state (running / stopped / possibly hung after 5 s without progress), steps/s, FPS and draws per frame, RAM (RSS), last interpreted EIP, whether native ARM64 code is active, and the tail of the log (200 lines, copy button). It only exists with the flag; without it there is no menu, no threads and no pipes. Enable it with `MACKY_DEV_CONSOLE=1` in the environment or with `dev_console=1` in `launch.cfg`:
 
 ```bash
 MACKY_DEV_CONSOLE=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live.log 2>&1 &
 ```
 
-- **Measuring the neighborhood hands-free:** `MACKY_AUTOCLICK="<virtual s>:<x>,<y>;..."` left-clicks at game coordinates when the virtual clock passes each time (measurement only), and `MACKY_PERF_LOG=5` prints every 5 wall seconds steps/s, Present/s (with `MACKY_DEV_CONSOLE=1`), virtual/wall and % interpreted. With the 1604×1008 window the neighborhood picker shows up around t≈88 s: `95:1088,476` goes to the Pleasantview page and `100:611,483` opens it (the neighborhood draws around t≈115 s).
-- **Guion de pruebas sin manos:** `MACKY_GUION=<archivo>` hace que el juego ejecute un guion (esperar, clic, tecla, captura PNG, salir) y escriba `MACKY_GUION paso N ok|fallo` por paso; se vigila con `../macky-core/tools/macky correr build/TheSims2.app --env MACKY_GUION=$PWD/guiones/abrir_barrio.txt --hasta "MACKY_GUION fin" --fallo "MACKY_GUION .* fallo" --max 300`. Ejemplos en [guiones/](guiones/README.md); formato en `../macky-core/docs/guion.md`. Prefiérelo a `MACKY_AUTOCLICK` para pruebas nuevas.
-- **`MessageBoxA/W` del juego** abren un diálogo nativo de macOS (el emulador espera). Para corridas sin interfaz (`--max-steps`, tests) usa `MACKY_MSGBOX=yes|no|ok|cancel|ask` (por defecto `ask`): devuelve ese botón si existe para el `uType`, si no el botón por defecto, y lo registra en stderr. La pregunta de arranque `0x40014` (poco espacio en disco, `0xee8888`) exige `yes` para seguir.
-- La configuración local vive en `~/Library/Application Support/MackyGames/TheSims2/launch.cfg` (fuera de git).
-- Las partidas y archivos de usuario van directo en `~/Documents/Games/The Sims 2/` vía `macky::ConfigureGameSaveRoot("The Sims 2", "EA Games/The Sims 2")` (con `Keep Downloaded` en iCloud).
-- Si cambias el traductor de shaders (`d3d9_shader_translator.cpp`), borra `~/Library/Application Support/MackyGames/The Sims 2/shader_cache` antes de probar para no cargar MSL viejo.
-- Para aislar regresiones de Metal 4 vs Metal 3, lanza con `MACKY_GPU_LEGACY=1`.
+- **Full screen:** the green button or Ctrl+Cmd+F enters native full screen (Game Mode and `Direct`). At startup the first of these that is set wins: `MACKY_PANTALLA_COMPLETA=1|0`, `pantalla_completa=1|0` in `launch.cfg`, how the game was at its last normal exit (`pantalla_completa.cfg`), and otherwise a window. Details in `../macky-core/docs/modo-juego.md`.
+- **Metal HUD:** `MTL_HUD_ENABLED=1` shows it; in full screen the presentation line must say `Direct`, and the log prints `[present] pantalla completa: Direct (sin compositor)`.
 
-## Preparando el juego (primera corrida)
+```bash
+MTL_HUD_ENABLED=1 MACKY_PANTALLA_COMPLETA=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live.log 2>&1 &
+```
 
-`src/prepare_screen.cpp` (`sims2::PrepareGame`, llamado una sola vez desde `main.cpp` tras elegir el exe) usa `macky/prepare.hpp` de `macky-core`: módulo en `~/Library/Application Support/MackyGames/TheSims2/sims2_native.dylib` (+ `.meta`), helper `Contents/Helpers/macky_recomp` (con `--lift-section .securom`) y cobertura `Contents/Resources/coverage/<sha256>/` copiada de `data/coverage/` por CMake (`macky_bundle_recomp`). Primera vez: pantalla "Preparando el juego…" con etapa (código nativo n/N), tiempo estimado y Espacio = "Jugar ya (más lento)"; sin Command Line Tools, explica y con **I** lanza `xcode-select --install`. Con un módulo viejo válido arranca con él y reconstruye detrás (se activa en el próximo arranque). Pipelines n/N aparece en el título de la ventana (corren dentro de `CreateDevice`).
-- Un `--native-module <ruta>` o `native_module=` en `launch.cfg` manda y salta la preparación; `--no-prepare` o `MACKY_PREPARE=0` la apagan; `MACKY_RECOMP=<ruta>` apunta a un `macky_recomp` fuera del bundle (desarrollo).
-- Un `sims2_native.dylib` hecho a mano (sin `.meta`) se adopta si su ABI y hash de imagen coinciden; nunca se reemplaza sin que cambie exe, ABI, cobertura del bundle o la semilla lo pida.
-- Para probarlo sin tocar el módulo del usuario: `HOME` aparte o borrar solo una copia, y correr `build/TheSims2.app` (ver la corrida de validación en el commit).
+- **Measure the neighborhood hands-free:** `MACKY_AUTOCLICK="<virtual s>:<x>,<y>;..."` left-clicks at game coordinates when the virtual clock passes each time (measurement only), and `MACKY_PERF_LOG=5` prints every 5 wall-clock seconds steps/s, Present/s (with `MACKY_DEV_CONSOLE=1`), virtual/wall and % interpreted. With the 1604×1008 window, the neighborhood selector appears around t≈88 s: `95:1088,476` goes to the Pleasantview page and `100:611,483` opens it (the neighborhood draws around t≈115 s).
+- **Hands-free test script:** `MACKY_GUION=<file>` makes the game run a script (wait, click, key, PNG capture, quit) and write `MACKY_GUION paso N ok|fallo` per step; watch it with `../macky-core/tools/macky correr build/TheSims2.app --env MACKY_GUION=$PWD/guiones/abrir_barrio.txt --hasta "MACKY_GUION fin" --fallo "MACKY_GUION .* fallo" --max 300`. Examples in [guiones/](guiones/README.md); format in `../macky-core/docs/guion.md`. Prefer it to `MACKY_AUTOCLICK` for new tests.
+- **The game's `MessageBoxA/W`** open a native macOS dialog (the emulator waits). For headless runs (`--max-steps`, tests) use `MACKY_MSGBOX=yes|no|ok|cancel|ask` (default `ask`): it returns that button if it exists for the `uType`, otherwise the default button, and logs it to stderr. The startup question `0x40014` (low disk space, `0xee8888`) requires `yes` to continue.
+- Local configuration lives in `~/Library/Application Support/MackyGames/TheSims2/launch.cfg` (outside git).
+- Saved games and user files go straight to `~/Documents/Games/The Sims 2/` via `macky::ConfigureGameSaveRoot("The Sims 2", "EA Games/The Sims 2")` (with `Keep Downloaded` in iCloud).
+- If you change the shader translator (`d3d9_shader_translator.cpp`), delete `~/Library/Application Support/MackyGames/The Sims 2/shader_cache` before testing so you don't load stale MSL.
+- To isolate Metal 4 vs Metal 3 regressions, launch with `MACKY_GPU_LEGACY=1`.
 
-## Cómo operamos en este repo
+## Preparing the game (first run)
 
-- **Diagnóstico antes de editar:** ante cualquier crash o glitch visual, primero lee `/tmp/sims2_live.log` y desensambla la dirección exacta (`objdump -d --x86-asm-syntax=intel --start-address=0x… --stop-address=0x… ~/Downloads/rld-s2mg/Sims2EP9.exe`). Nunca adivines ni parches síntomas.
-- **Arreglos por lotes, no de a uno:** si falta un opcode o método COM, barre toda la familia relacionada (p. ej. todo el bloque x87/SSE2 o todas las interfaces D3D9) con tests unitarios para no frenarte una y otra vez.
-- **Verificación completa siempre:** después de cada cambio en `macky-core` o `sims2-mac`, compila `TheSims2.app`, firma con `codesign --verify --deep --strict`, corre `ctest --test-dir build --output-on-failure` y commitea solo tus archivos (si otra sesión está trabajando en `macky-core`, nunca toques ni hagas `git add -A` sobre archivos ajenos).
-- **Comunicación:** español colombiano directo, sin rodeos ni listas largas; elige el mejor camino técnico y explica en una frase cualquier concepto nuevo. Confirma en una frase antes de borrar archivos del usuario (incluyendo `Thumbnails/` o guardados).
+`macky::prepare::RunPrepareScreen` (`macky/prepare_screen.hpp` from `macky-core`, called only once from `main.cpp` after choosing the exe) uses `macky/prepare.hpp`: module in `~/Library/Application Support/MackyGames/TheSims2/sims2_native.dylib` (+ `.meta`), helper `Contents/Helpers/macky_recomp` (with `--lift-section .securom`) and coverage `Contents/Resources/coverage/<sha256>/` copied from `data/coverage/` by CMake (`macky_bundle_recomp`). First time: a "Preparing the game…" screen with the stage (native code n/N), estimated time and Space = "Play now (slower)"; without the Command Line Tools it explains why and **I** launches `xcode-select --install`. With a valid old module it starts with that one and rebuilds in the background (activated at the next launch). Pipelines n/N appears in the window title (they run inside `CreateDevice`).
+- A `--native-module <path>` or `native_module=` in `launch.cfg` takes precedence and skips preparation; `--no-prepare` or `MACKY_PREPARE=0` turn it off; `MACKY_RECOMP=<path>` points to a `macky_recomp` outside the bundle (development).
+- A hand-made `sims2_native.dylib` (no `.meta`) is adopted if its ABI and image hash match; it is never replaced unless the exe, the ABI or the bundle coverage changes, or the seed asks for it.
+- To test it without touching the user's module: a separate `HOME`, or delete only one copy, and run `build/TheSims2.app` (see the validation run in the commit).
 
-## Qué es de Sims 2 y qué vive en `macky-core`
+## How we operate in this repo
 
-- **Lector DBPF** (`.package`): `macky::formats::DbpfArchive` (`macky/formats/dbpf.hpp`), con su prueba en el `ctest` de `macky-core`. Aquí solo queda lo propio de Sims 2: la extracción de bloques `shaderSource` (`shader_prep.cpp`) y el mapeo de idiomas (`language.cpp`).
-- **Pantalla "Preparando el juego":** `macky::boot_screen::Render` (`macky/boot_screen.hpp`). `src/boot_style.mm` solo aporta el plumbob, el título "The Sims 2" y los colores; los textos los traduce `main.cpp` con `macky::L`.
+- **Diagnose before editing:** for any crash or visual glitch, first read `/tmp/sims2_live.log` and disassemble the exact address (`objdump -d --x86-asm-syntax=intel --start-address=0x… --stop-address=0x… ~/Downloads/rld-s2mg/Sims2EP9.exe`). Never guess or patch symptoms.
+- **Fixes in batches, not one at a time:** if an opcode or COM method is missing, sweep the whole related family (e.g. the whole x87/SSE2 block or all the D3D9 interfaces) with unit tests so you don't get stopped again and again.
+- **Always verify fully:** after every change in `macky-core` or `sims2-mac`, build `TheSims2.app`, sign with `codesign --verify --deep --strict`, run `ctest --test-dir build --output-on-failure` and commit only your files (if another session is working in `macky-core`, never touch or `git add -A` other people's files).
+- **Communication:** direct Colombian Spanish, no beating around the bush or long lists; pick the best technical path and explain any new concept in one sentence. Confirm in one sentence before deleting user files (including `Thumbnails/` or saves).
 
-## Hallazgos
+## What belongs to Sims 2 and what lives in `macky-core`
 
-- **Binario principal (EA Ultimate Collection):** `Fun with Pets/SP9/TSBin/Sims2EP9.exe` (PE32 x86, compilado 2008-10-11, base `0x400000`). Usa intensivamente instrucciones **x87**.
-- **Audio:** No usa Miles Sound System (`mss32.dll`). Usa `dsound.dll` (`DirectSoundCreate`) + `winmm.dll` (`mmio*`, `timeGetTime`).
-- **Gráficos y Shaders:** Direct3D 9 (`Direct3DCreate9`) + D3DX9 estático con `ID3DXFragmentLinker` (`vs_1_1`..`vs_3_0`, `ps_2_0`..`ps_3_0`) que enlaza fragmentos desde `TSData/Res/Materials/Materials.package`.
-- **Binario limpio (Steam Legacy Collection):** `EP9/TSBin/Sims2EP9.exe` (PE32 x86, compilado 2025-04-07, base `0xa0000000`, 18.6 MB). Importa `steam_api.dll`, `d3d9.dll`, `dsound.dll`, `winmm.dll`, `wininet.dll`, `avifil32.dll`, `msvfw32.dll` y trae sección `.bind` (SteamStub).
-- **Bug de RAM > 4 GB en 32 bits:** En `Graphics Rules.sgr` de Sikarugir habían parcheado `$memory < 1024 -> 4096` porque un Mac de 24 GB desborda `GlobalMemoryStatus` en 32 bits; `win32_shims` reporta 4095 MB (el exe es Large Address Aware, así que la memoria virtual también va en ~4 GB). El parche de Sikarugir también fijaba `freeMemory` en 2048; el script de EP9 de Steam no usa esa variable.
-- **Parser de `Graphics Rules.sgr`:** `nGZCommandParser` (`0xcfe520` decide qué comando corre en una rama inactiva; manejadores de `elseif`/`else`/`endif` en `0xd026b0`, `0xd028e0`, `0xd02a20`). Guarda una pila de entradas de 8 bytes en `[[this+0xc]+0xd8]`; el byte `+5` marca "ya hubo else". Separa tokens con el `strspn`/`strcspn` del CRT (`0xe61c60`/`0xe61c10`).
-- **`NVCPL.dll`:** `0x1087ad0` carga `NvCplGetDataInt` con `GetProcAddress` y la llama como `__cdecl` (`add esp, 8`). Se responde `FALSE` para que tome la ruta genérica de GPU.
-- **Detección de CPU:** `0xeba570` y siguientes prueban `DIV` de 16 bits, el bit AC de EFLAGS y `CPUID`.
+- **DBPF reader** (`.package`): `macky::formats::DbpfArchive` (`macky/formats/dbpf.hpp`), with its test in `macky-core`'s `ctest`. Only what is specific to Sims 2 stays here: extracting `shaderSource` blocks (`shader_prep.cpp`) and the language mapping (`language.cpp`).
+- **"Preparing the game" screen:** `macky::boot_screen::Render` (`macky/boot_screen.hpp`). `src/boot_style.mm` only contributes the plumbob, the "The Sims 2" title and the colors; `main.cpp` translates the texts with `macky::L`.
 
-- **Hilos GZ:** `0x418365` duerme con `SleepEx(ms, TRUE)` y `0x418528` lo despierta encolando un APC vacío (`0x622aa7` = `ret 4`).
-- **Mezclador de audio (hilo SND, `0x10a8831`):** apunta a un tick de 10 ms con `Sleep(ebx - now)` recortado a [1, 200]; con un `Sleep` que adelanta el reloj global se come la CPU.
-- **Ventana:** clase registrada en `0x697ba6`, wndproc `0x6973d0` (busca su objeto con `GetWindowLong(GWL_USERDATA)`); el ciclo de mensajes está en `0xee85b0`; en cada tick `0x6948f0` llama `InvalidateRect` + `UpdateWindow` y el juego dibuja en `WM_PAINT`.
-- **`_ftol2` de MSVC (`0xe5c948`):** `fistp` de 64 bits + `add ecx,0x7fffffff` / `sbb eax,0` para truncar; depende de que `ADD` con inmediato ponga CF.
-- **Memoria de video:** el motor la lee con DxDiag (`CLSID_DxDiagProvider`); sin él, `Graphics Rules.sgr` cae a 32 MB. Se reportan 2047 MB; el motor los redondea y registra `Texture memory: 2048MB`, y guarda `deviceLocalVideoMemorySizeDefault` como `uintProp 2147483648` (sin signo, no desborda). RAM: `Memory: 4096MB`, `Free memory: 3840MB`. Las variables enteras del script viven como floats en `[obj+0x20]` (`textureMemory` = índice 10, lo llena `0x108d372` desde `0x1089700`).
-- **UI:** imágenes de `ui.package` → códec YCbCr propio (`0x10b12a0`, tamaño del encabezado en `word [hdr+0x10]`/`[hdr+0x12]`) → página de atlas → `D3DXLoadSurfaceFromMemory` (`0xd89f36`, desde `0x6a3243`) en mosaicos de 256×256 con borde de 1 px.
-- **Video del logo de EA:** `TSData/Res/Movies/ealogo_audio.movie` es EA MAD (512×384, 30 fps, audio ADPCM EA R1; ffmpeg lo lee como `eamad`). El reproductor ajusta el cuadro con relación de aspecto en `0x10b3570` hacia `[obj+0xec]`/`[obj+0xf0]`, que fija `0x10b1410` desde el rectángulo de su ventana (`0x5afa46`, ancho = `[w+0xc0]-[w+0xb8]`, método `0x6ef6ec`). La conversión YCbCr→RGB está en `0x10b12a0`; los mosaicos los sube `0x67f9fe` → `0x6a3080` → `D3DXLoadSurfaceFromMemory`.
-- **Imágenes de `ui.package`:** el 97 % son TGA de 32 bits sin compresión RLE (1075 de 1096 recursos tipo `0x856DDBAC`), el resto JPEG y BMP. La librería de imágenes de EA (Gimex) trae módulos TGA (`0x75f2ab` valida el encabezado), BMP, JPEG (IJG) y PNG (libpng) enlazados estáticamente.
-- **Tamaño de ventana:** el motor toma el área de trabajo del monitor en `0x688190` (parte de 800×600 y luego llama `GetMonitorInfo` por el envoltorio `multimon.h` en `0x687e80`) y centra la ventana en `0x696200`. Si `GetMonitorInfo` falla, usa la estructura sin llenar. Toda la UI hereda el ancho de la ventana raíz (`0x6fc6f4` lo sube al mínimo de 8).
-- **Texto tipeado:** wndproc `0x6973d0`; `WM_KEYDOWN/SYSKEYDOWN` → `0x694b10` (evento 5), `WM_KEYUP` → `0x694b90` (evento 6), `WM_CHAR` → `0x697230` (evento 4, byte con signo). El ctor `0x697ad0` guarda en `[ventana+0x90]` el `atol` de `GetLocaleInfoA(LOWORD(GetKeyboardLayout(0)), 0x1004)`; si no es 8 (o 0x10 por `atol` = 0) `0x412273` no convierte y el campo de texto queda vacío. El host manda `WM_CHAR` desde `SDL_TEXTINPUT` en cp1252 (`macky/win32_keyboard.hpp`); el juego no llama a `GetFocus`, solo a `GetActiveWindow` (`0x694980`) y `GetKeyState(VK_MENU)` (`0x6947e0`).
-- **Registro `Region` y `The Sims 2 SE`:** `0x10a0ac0` (vtable `0x12df270`) lee `Region` de `HKLM\SOFTWARE\EA GAMES\The Sims 2` y solo reconoce SKUs regionales (`14917`→1, `14917EKRTCCD`→2, `14917SCCD`→3, `EMW-4164`→4, `14917TH`→5, `14917HU`→6, `MXHG8004261`/`MXHG7704637`→7); cualquier otro valor o la falta da 0. La instalación real de la UC (botella EA App) tiene `Region="14726"` (código 0) y se siembra igual. `0xeff200` abre `SOFTWARE\EA GAMES\The Sims 2 SE` para leer `StagingDir`; esa clave no existe en la UC real, así que su falta es correcta y no se siembra.
-- **SecuROM en el exe `rld-s2mg`:** secciones `Stext`, `Sdata`, `.securom` (0x1e58000, 18 MB). Rutinas como la de diseño de ventanas `0x6fc375` saltan a su máquina virtual con `jmp [0x1eb2520]` y vuelven a direcciones cuyo código estático no coincide con el que se ejecuta.
+## Findings
 
-## Abierto
+- **Main binary (EA Ultimate Collection):** `Fun with Pets/SP9/TSBin/Sims2EP9.exe` (PE32 x86, compiled 2008-10-11, base `0x400000`). Uses **x87** instructions heavily.
+- **Audio:** Does not use Miles Sound System (`mss32.dll`). Uses `dsound.dll` (`DirectSoundCreate`) + `winmm.dll` (`mmio*`, `timeGetTime`).
+- **Graphics and shaders:** Direct3D 9 (`Direct3DCreate9`) + static D3DX9 with `ID3DXFragmentLinker` (`vs_1_1`..`vs_3_0`, `ps_2_0`..`ps_3_0`) that links fragments from `TSData/Res/Materials/Materials.package`.
+- **Clean binary (Steam Legacy Collection):** `EP9/TSBin/Sims2EP9.exe` (PE32 x86, compiled 2025-04-07, base `0xa0000000`, 18.6 MB). Imports `steam_api.dll`, `d3d9.dll`, `dsound.dll`, `winmm.dll`, `wininet.dll`, `avifil32.dll`, `msvfw32.dll` and has a `.bind` section (SteamStub).
+- **RAM > 4 GB bug in 32 bits:** In Sikarugir's `Graphics Rules.sgr` they had patched `$memory < 1024 -> 4096` because a 24 GB Mac overflows `GlobalMemoryStatus` in 32 bits; `win32_shims` reports 4095 MB (the exe is Large Address Aware, so virtual memory also goes at ~4 GB). Sikarugir's patch also pinned `freeMemory` at 2048; Steam's EP9 script does not use that variable.
+- **`Graphics Rules.sgr` parser:** `nGZCommandParser` (`0xcfe520` decides which command runs in an inactive branch; handlers for `elseif`/`else`/`endif` at `0xd026b0`, `0xd028e0`, `0xd02a20`). It keeps a stack of 8-byte entries at `[[this+0xc]+0xd8]`; byte `+5` marks "there was already an else". It splits tokens with the CRT's `strspn`/`strcspn` (`0xe61c60`/`0xe61c10`).
+- **`NVCPL.dll`:** `0x1087ad0` loads `NvCplGetDataInt` with `GetProcAddress` and calls it as `__cdecl` (`add esp, 8`). We answer `FALSE` so it takes the generic GPU path.
+- **CPU detection:** `0xeba570` and the following routines test 16-bit `DIV`, the EFLAGS AC bit and `CPUID`.
 
-- **Capa `.ooa` / `core/activation.dll`:** El `Sims2EP9.exe` de EA está envuelto por `.ooa` (Origin Online Activation), que oculta su tabla de importaciones estática. Pendiente definir estrategia para ejecución sin depender de EA App.
-- **Body Shop y `.Sims2Pack`:** `TS2BodyShop.exe` y `PackageInstaller.exe` solo vienen en discos originales / *Ultimate Collection* de EA (`Fun with Pets/SP9/CSBin/`); falta definir cómo orientar a usuarios de *Legacy Collection* (Steam) si quieren usar Body Shop, y replicar fielmente la UI de `PackageInstaller` en nativo.
-- **Tablero:** Project [sims2-mac](https://github.com/orgs/MackyGames/projects/3) en GitHub (`Backlog`, `In progress`, `Done`; cada tarea es sub-issue de una épica). Reglas en el `AGENTS.md` raíz.
+- **GZ threads:** `0x418365` sleeps with `SleepEx(ms, TRUE)` and `0x418528` wakes it by queuing an empty APC (`0x622aa7` = `ret 4`).
+- **Audio mixer (SND thread, `0x10a8831`):** aims at a 10 ms tick with `Sleep(ebx - now)` clamped to [1, 200]; with a `Sleep` that advances the global clock it eats the CPU.
+- **Window:** class registered at `0x697ba6`, wndproc `0x6973d0` (finds its object with `GetWindowLong(GWL_USERDATA)`); the message loop is at `0xee85b0`; on every tick `0x6948f0` calls `InvalidateRect` + `UpdateWindow` and the game draws in `WM_PAINT`.
+- **MSVC `_ftol2` (`0xe5c948`):** 64-bit `fistp` + `add ecx,0x7fffffff` / `sbb eax,0` to truncate; it depends on `ADD` with an immediate setting CF.
+- **Video memory:** the engine reads it with DxDiag (`CLSID_DxDiagProvider`); without it, `Graphics Rules.sgr` falls back to 32 MB. We report 2047 MB; the engine rounds it and logs `Texture memory: 2048MB`, and stores `deviceLocalVideoMemorySizeDefault` as `uintProp 2147483648` (unsigned, does not overflow). RAM: `Memory: 4096MB`, `Free memory: 3840MB`. The script's integer variables live as floats at `[obj+0x20]` (`textureMemory` = index 10, filled by `0x108d372` from `0x1089700`).
+- **UI:** images from `ui.package` → EA's own YCbCr codec (`0x10b12a0`, header size at `word [hdr+0x10]`/`[hdr+0x12]`) → atlas page → `D3DXLoadSurfaceFromMemory` (`0xd89f36`, from `0x6a3243`) in 256×256 tiles with a 1 px border.
+- **EA logo video:** `TSData/Res/Movies/ealogo_audio.movie` is EA MAD (512×384, 30 fps, EA R1 ADPCM audio; ffmpeg reads it as `eamad`). The player fits the frame with aspect ratio at `0x10b3570` into `[obj+0xec]`/`[obj+0xf0]`, which `0x10b1410` sets from its window's rectangle (`0x5afa46`, width = `[w+0xc0]-[w+0xb8]`, method `0x6ef6ec`). The YCbCr→RGB conversion is at `0x10b12a0`; the tiles are uploaded by `0x67f9fe` → `0x6a3080` → `D3DXLoadSurfaceFromMemory`.
+- **`ui.package` images:** 97 % are 32-bit TGA without RLE compression (1075 of 1096 resources of type `0x856DDBAC`), the rest JPEG and BMP. EA's image library (Gimex) has TGA (`0x75f2ab` validates the header), BMP, JPEG (IJG) and PNG (libpng) modules statically linked.
+- **Window size:** the engine takes the monitor's work area at `0x688190` (starts from 800×600 and then calls `GetMonitorInfo` through the `multimon.h` wrapper at `0x687e80`) and centers the window at `0x696200`. If `GetMonitorInfo` fails, it uses the unfilled structure. The whole UI inherits the root window's width (`0x6fc6f4` raises it to a minimum of 8).
+- **Typed text:** wndproc `0x6973d0`; `WM_KEYDOWN/SYSKEYDOWN` → `0x694b10` (event 5), `WM_KEYUP` → `0x694b90` (event 6), `WM_CHAR` → `0x697230` (event 4, signed byte). The ctor `0x697ad0` stores at `[window+0x90]` the `atol` of `GetLocaleInfoA(LOWORD(GetKeyboardLayout(0)), 0x1004)`; if it is not 8 (or 0x10 because `atol` = 0), `0x412273` does not convert and the text field stays empty. The host sends `WM_CHAR` from `SDL_TEXTINPUT` in cp1252 (`macky/win32_keyboard.hpp`); the game does not call `GetFocus`, only `GetActiveWindow` (`0x694980`) and `GetKeyState(VK_MENU)` (`0x6947e0`).
+- **`Region` and `The Sims 2 SE` registry:** `0x10a0ac0` (vtable `0x12df270`) reads `Region` from `HKLM\SOFTWARE\EA GAMES\The Sims 2` and only recognizes regional SKUs (`14917`→1, `14917EKRTCCD`→2, `14917SCCD`→3, `EMW-4164`→4, `14917TH`→5, `14917HU`→6, `MXHG8004261`/`MXHG7704637`→7); any other value, or its absence, gives 0. The real UC install (EA App bottle) has `Region="14726"` (code 0) and is seeded the same way. `0xeff200` opens `SOFTWARE\EA GAMES\The Sims 2 SE` to read `StagingDir`; that key does not exist in the real UC, so its absence is correct and it is not seeded.
+- **SecuROM in the `rld-s2mg` exe:** sections `Stext`, `Sdata`, `.securom` (0x1e58000, 18 MB). Routines such as the window layout one at `0x6fc375` jump into its virtual machine with `jmp [0x1eb2520]` and return to addresses whose static code does not match the code that runs.
 
-## Caché compartida y semillas (opt-in)
+## Open
 
-El sistema vive en `macky-core` (ver su `AGENTS.md` e `infra/cache-worker/README.md`); aquí solo se conecta, en `src/main.cpp`, con `game_id = "sims2-mac"`:
+- **`.ooa` / `core/activation.dll` layer:** EA's `Sims2EP9.exe` is wrapped by `.ooa` (Origin Online Activation), which hides its static import table. A strategy for running without depending on the EA App is still to be defined.
+- **Body Shop and `.Sims2Pack`:** `TS2BodyShop.exe` and `PackageInstaller.exe` only ship on the original discs / EA's *Ultimate Collection* (`Fun with Pets/SP9/CSBin/`); still to define how to guide *Legacy Collection* (Steam) users who want to use Body Shop, and to replicate `PackageInstaller`'s UI faithfully in native code.
+- **Board:** Project [sims2-mac](https://github.com/orgs/MackyGames/projects/3) on GitHub (`Backlog`, `In progress`, `Done`; each task is a sub-issue of an epic). Rules in the root `AGENTS.md`.
 
-- **Envío apagado por ahora (2026-12-02, decisión de Esteban):** `kDefaultSharedCacheUrl` está vacío. Sin URL no hay diálogo, ni ítem de menú, ni envíos, ni semillas. Los datos se integran a mano con `importar_datos_amigos` al cerrar cada corrida; se retoma cuando los repos suban a GitHub. Para probarlo: `cache_url=https://macky-cache.mackygames.workers.dev` en `~/Library/Application Support/MackyGames/TheSims2/launch.cfg`; `semilla_url=` solo si la semilla viene de otra fuente (por defecto `<cache_url>/v1/seed/sims2-mac/<sha256 del exe>/`).
-- **`coverage=1` en `launch.cfg`:** graba la cobertura sin `MACKY_COVERAGE` (en `.../TheSims2/coverage-rld-s2mg`). Las copias de prueba que se reparten a los amigos la llevan encendida.
-- **Consentimiento:** diálogo una sola vez ("¿Compartir tu caché de compilación?", botones "Compartir" y "No compartir" sin botón por defecto; Esc = No compartir; tras un No no se vuelve a preguntar), en `cache_compartida.cfg`; reversible en *Ayuda > Compartir caché de compilación*. Se envía solo en salida normal (el juego salió por su menú o se cerró la ventana), nunca tras un crash.
-- **Datos que llegan a este repo** con `macky-core/tools/importar_datos_amigos --desde-r2 --juego sims2-mac --apply`: `data/pso_manifest.tsv` y `data/coverage/<sha256>/`. `data/exe_sha256.txt` es la lista permitida del Worker (`scripts/sincronizar_juegos.py`).
-- **Semilla firmada:** al abrir baja `version.json` y compañía; si hay cobertura nueva deja `cache_compartida/recompilar.flag` en esa carpeta (gancho `on_seed`; falta conectarlo a la recompilación del `.dylib` en "Preparando el juego": abierto).
+## Shared cache and seeds (opt-in)
 
-## Idiomas (app y juego)
+The system lives in `macky-core` (see its `AGENTS.md` and `infra/cache-worker/README.md`); here it is only wired up, in `src/main.cpp`, with `game_id = "sims2-mac"`:
 
-La interfaz propia usa `macky/locale.hpp` (ver `macky-core/AGENTS.md`, "Idiomas de la interfaz propia"): el idioma sale de macOS mapeado a los 22 del juego, o de un selector nativo una sola vez si no hay coincidencia, y el mismo código configura el juego. Tablas del juego (pantalla de arranque y estado, claves `sims2.*`): `locale/<código>.strings`, estado de revisión en `locale/REVIEW.md` (todas por revisar). Prueba: `ctest -R sims2_language`.
+- **Uploads off for now (2026-12-02, Esteban's decision):** `kDefaultSharedCacheUrl` is empty. Without a URL there is no dialog, no menu item, no uploads and no seeds. Data is merged by hand with `importar_datos_amigos` after each run; this resumes when the repos go up to GitHub. To test it: `cache_url=https://macky-cache.mackygames.workers.dev` in `~/Library/Application Support/MackyGames/TheSims2/launch.cfg`; `semilla_url=` only if the seed comes from another source (default `<cache_url>/v1/seed/sims2-mac/<sha256 of the exe>/`).
+- **`coverage=1` in `launch.cfg`:** records coverage without `MACKY_COVERAGE` (in `.../TheSims2/coverage-rld-s2mg`). The test copies handed out to friends have it on.
+- **Consent:** a one-time dialog ("Share your build cache?", buttons "Share" and "Don't share" with no default button; Esc = Don't share; after a No it never asks again), in `cache_compartida.cfg`; reversible in *Help > Share build cache*. It is sent only on a normal exit (the game quit through its menu or the window was closed), never after a crash.
+- **Data that reaches this repo** with `macky-core/tools/importar_datos_amigos --desde-r2 --juego sims2-mac --apply`: `data/pso_manifest.tsv` and `data/coverage/<sha256>/`. `data/exe_sha256.txt` is the Worker's allow list (`scripts/sincronizar_juegos.py`).
+- **Signed seed:** on launch it downloads `version.json` and the companion files; if there is new coverage it leaves `cache_compartida/recompilar.flag` in that folder (`on_seed` hook; wiring it to the `.dylib` rebuild in "Preparing the game" is still missing: open).
 
-- **Idiomas de la instalación (UC de EA, `TSData/Res/Locale/`):** English (archivos base, sin carpeta), UK English, French, German, Italian, Spanish, Dutch, Danish, Swedish, Norwegian, Finnish, Brazilian Portuguese, Portuguese, Polish, Russian, Czech, Hungarian, Japanese, Korean, Simplified Chinese, Traditional Chinese, Thai (22). Cada carpeta trae `UI/ui.package` y `Movies/ealogo_audio.movie`; el texto del juego sale de `UIText.package` de cada idioma. Hebreo y los demás ids del motor no tienen carpeta: no se ofrecen.
-- **Cómo elige el idioma el juego** (Ghidra sobre `Sims2EP9.exe` rld-s2mg, sin copiar código): el motor guarda un id 1..0x2c en su objeto de idioma; el nombre de ese id (`0x10c249f`) es la carpeta `Locale\<nombre>` (`%Language%`); el id sale del LCID (`0x10c1c1c` usa `GetUserDefaultLCID`, tabla id → LCID en `0x10c1c32`); y el director de audio (`OnStart`, `0xee3704`) lee el DWORD `Language` de `<clave del producto>\1.0` y lo pasa por la tabla `0x145942c` (índice del instalador → id del motor). El registro real de la instalación en español (`system.reg`, `Wow6432Node\EA GAMES\The Sims 2`) tiene `Language="es_ES"`, `Locale="es_ES"`, y en `...\1.0` `Language=5` (dword) con `LanguageName` = `es_ES` en la base y `Spanish` en Fun with Pets.
-- **Mapeo** (`src/language.cpp`, verificado contra esas tablas en `test_language`): código BCP 47 → id del motor → LCID → índice del instalador → carpeta. Ej.: `es` → 6 → `0x040a` → 5 → `Spanish`; `pt-BR` → 35 → `0x0416` → 10; `zh-Hant` → 18 → `0x0404` → 18; `nb` → 10 → `0x0414` → 22 (`Norwegian`); `en-GB` → 2 → `0x0809` → 19 (`UK English`).
-- **Cómo se configura al arrancar** (`main.cpp`): tras `SDL_Init` se resuelve el idioma (`macky::locale::Init`), `macky::SetGuestLcid(lcid)` fija el LCID del invitado y `SeedSims2Registry` escribe `Language` y `Locale` (cadenas, `es_ES`...) bajo `HKLM\SOFTWARE\EA GAMES\The Sims 2` y el producto Fun with Pets, y `Language` (dword) + `LanguageName` bajo sus `\1.0`. Inglés conserva exactamente los valores de siempre (`English US`, `en_US`, 1, `English U.S.`). Solo `es_ES` está leído de un registro real; los demás `xx_XX` siguen ese patrón (`no_NO` para noruego es una suposición).
-- **Pendiente de verificar corriendo el juego** (esta rama no lo lanzó): que el motor tome la carpeta de idioma con estos tres mecanismos juntos y que los idiomas no latinos (ja, ko, zh, th, ru) dibujen bien con `GetACP` en 1252; si no, hay que decidir el code page del invitado con Esteban.
+## Languages (app and game)
+
+The app's own interface uses `macky/locale.hpp` (see the section on the languages of the app's own interface in `macky-core/AGENTS.md`): the language comes from macOS mapped to the game's 22, or from a one-time native picker if there is no match, and the same code configures the game. The game's tables (boot and status screen, `sims2.*` keys): `locale/<code>.strings`, review status in `locale/REVIEW.md` (all to be reviewed). Test: `ctest -R sims2_language`.
+
+- **Install languages (EA's UC, `TSData/Res/Locale/`):** English (base files, no folder), UK English, French, German, Italian, Spanish, Dutch, Danish, Swedish, Norwegian, Finnish, Brazilian Portuguese, Portuguese, Polish, Russian, Czech, Hungarian, Japanese, Korean, Simplified Chinese, Traditional Chinese, Thai (22). Each folder has `UI/ui.package` and `Movies/ealogo_audio.movie`; the game's text comes from each language's `UIText.package`. Hebrew and the engine's other ids have no folder: they are not offered.
+- **How the game picks the language** (Ghidra on `Sims2EP9.exe` rld-s2mg, without copying code): the engine stores an id 1..0x2c in its language object; the name of that id (`0x10c249f`) is the folder `Locale\<name>` (`%Language%`); the id comes from the LCID (`0x10c1c1c` uses `GetUserDefaultLCID`, id → LCID table at `0x10c1c32`); and the audio director (`OnStart`, `0xee3704`) reads the `Language` DWORD from `<product key>\1.0` and passes it through table `0x145942c` (installer index → engine id). The real registry of the Spanish install (`system.reg`, `Wow6432Node\EA GAMES\The Sims 2`) has `Language="es_ES"`, `Locale="es_ES"`, and under `...\1.0` `Language=5` (dword) with `LanguageName` = `es_ES` in the base game and `Spanish` in Fun with Pets.
+- **Mapping** (`src/language.cpp`, verified against those tables in `test_language`): BCP 47 code → engine id → LCID → installer index → folder. E.g.: `es` → 6 → `0x040a` → 5 → `Spanish`; `pt-BR` → 35 → `0x0416` → 10; `zh-Hant` → 18 → `0x0404` → 18; `nb` → 10 → `0x0414` → 22 (`Norwegian`); `en-GB` → 2 → `0x0809` → 19 (`UK English`).
+- **How it is configured at startup** (`main.cpp`): after `SDL_Init` the language is resolved (`macky::locale::Init`), `macky::SetGuestLcid(lcid)` sets the guest LCID and `SeedSims2Registry` writes `Language` and `Locale` (strings, `es_ES`...) under `HKLM\SOFTWARE\EA GAMES\The Sims 2` and the Fun with Pets product, and `Language` (dword) + `LanguageName` under their `\1.0`. English keeps exactly the usual values (`English US`, `en_US`, 1, `English U.S.`). Only `es_ES` was read from a real registry; the other `xx_XX` follow that pattern (`no_NO` for Norwegian is an assumption).
+- **Still to verify by running the game** (this branch did not launch it): that the engine picks the language folder with these three mechanisms together and that non-Latin languages (ja, ko, zh, th, ru) draw correctly with `GetACP` at 1252; if not, the guest code page has to be decided with Esteban.
