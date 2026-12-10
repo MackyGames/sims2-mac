@@ -21,4 +21,3 @@ sims2.hybrid.steps = x86 ({0} lépés): {1}
 sims2.hybrid.steps_decrypted = x86 ({0} lépés, .text visszafejtve): {1}
 sims2.hybrid.map_error = Hiba a PE32 virtuális memóriába képezésekor
 sims2.hybrid.header_error = Hiba a PE32 fejléc olvasásakor
-sims2.boot.prepare_first_time = Csak első alkalommal: elkészül a játék gyors változata ehhez a Machez. A későbbi indítások azonnaliak.

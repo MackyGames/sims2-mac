@@ -35,4 +35,4 @@ Qué mirar con ojo: términos técnicos que se dejaron en inglés a propósito (
 
 ## Claves nuevas: "Preparando el juego" (2026-12-01)
 
-`sims2.boot.prepare_first_time` en los 22 idiomas, traducidas por Claude a partir del inglés, **todas por revisar**. Mirar: que "Command Line Tools" y la tecla **I** / Espacio se entiendan, y que el texto de espera no se corte en `de`, `fi`, `hu`.
+`sims2.boot.prepare_first_time` (hoy `macky.prepare.first_time` en macky-core) en los 22 idiomas, traducidas por Claude a partir del inglés, **todas por revisar**. Mirar: que "Command Line Tools" y la tecla **I** / Espacio se entiendan, y que el texto de espera no se corte en `de`, `fi`, `hu`.

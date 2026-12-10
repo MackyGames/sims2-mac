@@ -8,7 +8,7 @@ cd /Users/eloboguerrero/GitHub/MackyGames/sims2-mac
 ```
 
 - Las capturas quedan en `/tmp/macky_guion/` (cámbialo con `--env MACKY_GUION_SALIDA=<carpeta>`); nunca en el repo.
-- Las coordenadas de `clic` son las del juego para la ventana de 1552×1008. En otra pantalla cambia el tamaño de la ventana y hay que medirlas de nuevo.
+- Las coordenadas de `clic` son las del juego para la ventana de 1604×1008 (1552×1008 antes de `0195326`; la interfaz está centrada, así que un ancho distinto corre las x la mitad de la diferencia). En otra pantalla cambia el tamaño de la ventana y hay que medirlas de nuevo.
 - `salir` (y cualquier fallo) cierra el juego como SIGTERM: guarda HKCU, detiene el emulador y escribe la cobertura. No guarda la partida.
 - Estados propios de Sims 2 para `esperar_estado`: `juego` (el emulador ya corre) y `dibujando` (primer cuadro con dibujo).
 
