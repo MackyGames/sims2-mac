@@ -117,7 +117,7 @@ void SyncUserPropsDisplayMode(const std::string& path, uint32_t width, uint32_t 
     unsigned saved_w = 0, saved_h = 0;
     int consumed = 0;
     if (std::sscanf(value.c_str(), "%ux%u%n", &saved_w, &saved_h, &consumed) != 2 || saved_w == 0 || saved_h == 0) {
-        std::cerr << "[TheSims2] userProps.xml: activeDeviceDisplayMode ilegible (\"" << value << "\"), no se toca\n";
+        std::cerr << "[TheSims2] userProps.xml: activeDeviceDisplayMode unreadable (\"" << value << "\"), left untouched\n";
         return;
     }
     if (saved_w == width && saved_h == height) return;
@@ -126,10 +126,10 @@ void SyncUserPropsDisplayMode(const std::string& path, uint32_t width, uint32_t 
     const std::string updated = text.substr(0, value_begin + 1) + std::to_string(width) + "x" + std::to_string(height) +
                                 suffix + text.substr(value_end);
     if (!macky::game::WriteFileAtomic(path, updated)) {
-        std::cerr << "[TheSims2] userProps.xml: no se pudo actualizar activeDeviceDisplayMode: " << std::strerror(errno) << "\n";
+        std::cerr << "[TheSims2] userProps.xml: could not update activeDeviceDisplayMode: " << std::strerror(errno) << "\n";
         return;
     }
-    std::cout << "[TheSims2] monitor cambiado: activeDeviceDisplayMode " << saved_w << "x" << saved_h << " -> "
+    std::cout << "[TheSims2] display changed: activeDeviceDisplayMode " << saved_w << "x" << saved_h << " -> "
               << width << "x" << height << "\n";
 }
 
@@ -179,8 +179,8 @@ using macky::RegSetDword;
 using macky::RegSetSz;
 
 void SeedSims2Registry(const std::string& game_root, bool is_uc, const sims2::RegistryLanguage& lang) {
-    // Absent on a real install too: 0xeff200 only opens it to read StagingDir (AGENTS.md, Hallazgos,
-    // "Registro Region y The Sims 2 SE"). Declared so the dev console does not list it as pending.
+    // Absent on a real install too: 0xeff200 only opens it to read StagingDir (AGENTS.md, Findings,
+    // "`Region` and `The Sims 2 SE` registry"). Declared so the dev console does not list it as pending.
     macky::Win32Registry::Instance().ExpectAbsent("HKLM\\SOFTWARE\\EA GAMES\\The Sims 2 SE");
     auto open_create = [](const std::string& subkey, macky::HKEY& out_hk) -> bool {
         macky::DWORD disp = 0;
@@ -343,7 +343,7 @@ int main(int argc, char** argv) {
         coverage_cfg = cfg.coverage;
     }
 
-    // Keep the last log lines in memory for Help > "Enviar datos de rendimiento..." (still forwards them).
+    // Keep the last log lines in memory for Help > "Send performance data…" (still forwards them).
     macky::diag::StartLogCapture();
 
     macky::game::RaiseOpenFileLimit("[TheSims2]");
@@ -371,7 +371,7 @@ int main(int argc, char** argv) {
         lo.supported = sims2::SupportedCodes();
         lang_code = macky::locale::Init(lo).code;
         macky::SetGuestLcid(sims2::RegistryFor(lang_code).lcid);
-        std::cout << "[TheSims2] idioma: " << lang_code << " (lcid 0x" << std::hex << sims2::RegistryFor(lang_code).lcid << std::dec << ")\n";
+        std::cout << "[TheSims2] language: " << lang_code << " (lcid 0x" << std::hex << sims2::RegistryFor(lang_code).lcid << std::dec << ")\n";
     }
 
     // The window opens on the display under the mouse (else the primary one); its size follows that display.
@@ -381,7 +381,7 @@ int main(int argc, char** argv) {
     const uint32_t kWidth = win_size.w;
     const uint32_t kHeight = win_size.h;
     macky::SetHostPrimaryDisplaySize(kWidth, kHeight);
-    std::cout << "[TheSims2] ventana y escritorio virtual: " << kWidth << "x" << kHeight << " (pantalla " << open_display << ")\n";
+    std::cout << "[TheSims2] window and virtual desktop: " << kWidth << "x" << kHeight << " (display " << open_display << ")\n";
     SyncUserPropsDisplayMode(docs_dir + "/Config/userProps.xml", kWidth, kHeight);
     SDL_Window* window = SDL_CreateWindow(
         "The Sims 2 — MackyGames (Apple Silicon Metal)",
@@ -403,7 +403,7 @@ int main(int argc, char** argv) {
     // last normal exit. Not in test runs.
     macky::EnableNativeFullscreen(window);
     if (!smoke_test && !run_full_hybrid && macky::StartInNativeFullscreenIfWanted(window, state_dir, fullscreen_cfg)) {
-        std::cout << "[TheSims2] arranca en pantalla completa\n";
+        std::cout << "[TheSims2] starting in full screen\n";
     }
     macky::boot_screen::ApplyBundleDockIcon();
     // Typed text arrives as SDL_TEXTINPUT (the character the macOS layout/dead keys/IME composed) and
@@ -421,7 +421,7 @@ int main(int argc, char** argv) {
     const uint32_t kPxWidth = static_cast<uint32_t>(std::max({drawable_w, pixel_w, static_cast<int>(kWidth)}));
     const uint32_t kPxHeight = static_cast<uint32_t>(std::max({drawable_h, pixel_h, static_cast<int>(kHeight)}));
     const float kPxScale = static_cast<float>(kPxWidth) / static_cast<float>(kWidth);
-    std::cout << "[TheSims2] backbuffer Metal: " << kPxWidth << "x" << kPxHeight << " px (escala " << kPxScale << "x)\n";
+    std::cout << "[TheSims2] backbuffer Metal: " << kPxWidth << "x" << kPxHeight << " px (scale " << kPxScale << "x)\n";
 
     macky::prepare::InstallPipelineProgressTitle(window, "The Sims 2", "The Sims 2 — MackyGames (Apple Silicon Metal)"); // pipelines n/N in the title while CreateDevice prepares them
     macky::IDirect3D9* d3d = macky::Direct3DCreate9(macky::D3D_SDK_VERSION);
@@ -443,7 +443,7 @@ int main(int argc, char** argv) {
         int w = 0, h = 0;
         SDL_Metal_GetDrawableSize(window, &w, &h);
         if (w > 0 && h > 0 && (static_cast<uint32_t>(w) != kPxWidth || static_cast<uint32_t>(h) != kPxHeight)) {
-            std::cerr << "[TheSims2] aviso: el drawable Metal mide " << w << "x" << h << " px, el backbuffer "
+            std::cerr << "[TheSims2] warning: the Metal drawable is " << w << "x" << h << " px, the backbuffer "
                       << kPxWidth << "x" << kPxHeight << "\n";
         }
     }
@@ -550,7 +550,7 @@ int main(int argc, char** argv) {
             // Its own copy's data: <root>/EP9/TSBin/Sims2EP9.exe -> <root>, Legacy layout.
             const std::string steam_root = fs::path(exe_path).parent_path().parent_path().parent_path().string();
             if (steam_root != game_root) {
-                std::cout << "[TheSims2] exe de Steam: datos de su propia copia " << steam_root << "\n";
+                std::cout << "[TheSims2] Steam exe: data from its own copy " << steam_root << "\n";
                 macky::Win32Vfs::Instance().SetGameRoot(steam_root);
                 SeedSims2Registry(steam_root, false, sims2::RegistryFor(lang_code));
             }
@@ -591,14 +591,14 @@ int main(int argc, char** argv) {
         // or no layer: the frame is read back to the CPU by SetPresentFrameCallback and redrawn by the host.
         macky::present::DirectPresent presenter(window);
         const bool direct_present = presenter.Direct();
-        std::cout << "[TheSims2] presentacion: " << (direct_present ? "directa en la CAMetalLayer (GPU)" : "copia a CPU (MACKY_PRESENT_CPU)") << "\n";
+        std::cout << "[TheSims2] present: " << (direct_present ? "direct to the CAMetalLayer (GPU)" : "CPU copy (MACKY_PRESENT_CPU)") << "\n";
         // CPU path only.
         std::vector<uint32_t> live_pixels;
         uint32_t live_w = 0, live_h = 0;
         std::atomic<uint64_t> live_frame_seq{0};
         std::atomic<macky::X86HybridExecutor*> active_exec{nullptr};
 
-        // Dev console, Help > "Enviar datos de rendimiento..." and the opt-in shared cache (macky-core x86_game_host.hpp).
+        // Dev console, Help > "Send performance data…" and the opt-in shared cache (macky-core x86_game_host.hpp).
         {
             macky::game::ServicesOptions so;
             so.game_id = "sims2-mac";
@@ -684,10 +684,10 @@ int main(int argc, char** argv) {
                     if (!native_module.empty()) {
                         std::string module_error;
                         if (exec.LoadLiftedModule(native_module, module_error)) {
-                            std::cout << "[TheSims2] modulo nativo: " << exec.LiftedFunctionCount()
-                                      << " funciones ARM64 (" << native_module << ")\n";
+                            std::cout << "[TheSims2] native module: " << exec.LiftedFunctionCount()
+                                      << " ARM64 functions (" << native_module << ")\n";
                         } else {
-                            std::cerr << "[TheSims2] modulo nativo no cargado, todo va al interprete: " << module_error << "\n";
+                            std::cerr << "[TheSims2] native module not loaded, everything runs in the interpreter: " << module_error << "\n";
                         }
                     }
                     const auto run_start = std::chrono::steady_clock::now();
@@ -769,7 +769,7 @@ int main(int argc, char** argv) {
         cfo.log_tag = "[TheSims2]";
         macky::CloseFlow close_flow(cfo);
 
-        // MACKY_GUION=<archivo>: in-game test script (macky/guion.hpp, docs/guion.md in macky-core). Off when unset.
+        // MACKY_GUION=<file>: in-game test script (macky/guion.hpp, docs/guion.md in macky-core). Off when unset.
         // The script's 'salir' (and any failure) stops the game the way SIGTERM does (flush HKCU, stop the
         // emulator, coverage written): a WM_CLOSE could open the game's own "quit?" dialog and wait forever.
         std::unique_ptr<macky::guion::Runner> guion = macky::guion::FromEnv(macky::game::X86GuionHooks(

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(sims2_mac LANGUAGES CXX OBJCXX)
 
-# Un arbol sin CMAKE_BUILD_TYPE compila sin optimizar (varias veces mas lento): por defecto, Release.
+# A tree without CMAKE_BUILD_TYPE builds unoptimized (several times slower): default to Release.
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
@@ -90,7 +90,7 @@ if(EXISTS "${SIMS2_ICON_SRC}/Assets/plumbob.png")
     # POST_BUILD only runs on relink: relink when the icon changes, or a new icon never reaches the bundle.
     set_property(TARGET TheSims2 APPEND PROPERTY LINK_DEPENDS "${SIMS2_ICON_OUT}/Assets.car")
 else()
-    message(STATUS "Sin arte del icono en resources/AppIcon.icon/Assets/: la app usa el icono genérico")
+    message(STATUS "No icon art in resources/AppIcon.icon/Assets/: the app uses the generic icon")
 endif()
 
 add_custom_command(TARGET TheSims2 POST_BUILD

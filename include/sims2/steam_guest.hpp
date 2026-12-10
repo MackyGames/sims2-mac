@@ -1,6 +1,6 @@
 // The Steam copy (The Sims 2 Legacy Collection, app 3314070) inside the x86 executor: everything the
 // SteamStub 3.1 DRM and the game's own steam_api.dll need to reach the Steam client the user has open on
-// this Mac, and nothing that answers for it (docs/fuentes-del-juego.md, "Steam: cómo arranca ahora").
+// this Mac, and nothing that answers for it (docs/fuentes-del-juego.md, "Steam: how it starts now").
 //
 //  - steam_api.dll (EP9/TSBin) runs as the real guest DLL it is (static import of the exe).
 //  - steamclient.dll is Valve's own Windows file found on this Mac (a Windows Steam in a bottle), mapped

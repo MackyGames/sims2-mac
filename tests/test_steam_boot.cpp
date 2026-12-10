@@ -103,13 +103,13 @@ int main() {
     const auto installs = sims2::DetectInstalls();
     const sims2::Install* steam = nullptr;
     for (const auto& in : installs) {
-        std::printf("[fuentes] %s: %s\n", sims2::SourceKindName(in.kind), in.game_root.c_str());
+        std::printf("[sources] %s: %s\n", sims2::SourceKindName(in.kind), in.game_root.c_str());
         if (in.exe_path.empty()) continue;
         const auto info = macky::sources::InspectExe(in.exe_path);
         const auto* known = info.ok ? sims2::FindKnownExe(info.sha256) : nullptr;
         std::printf("  exe %s\n  sha256=%s protection=%s base=0x%llx entry_section=%s known=%s\n", in.exe_path.c_str(),
                     info.sha256.c_str(), macky::sources::ProtectionName(info.protection),
-                    static_cast<unsigned long long>(info.image_base), info.entry_section.c_str(), known ? known->label : "(desconocido)");
+                    static_cast<unsigned long long>(info.image_base), info.entry_section.c_str(), known ? known->label : "(unknown)");
         if (in.kind == sims2::SourceKind::Steam && info.ok) {
             assert(info.protection == macky::sources::Protection::SteamStub);
             assert(info.image_base == kSteamBase && info.entry_section == ".bind");
@@ -124,7 +124,7 @@ int main() {
         }
     }
     if (!steam) {
-        std::puts("[steam_boot] sin copia de Steam (app 3314070): se omite el arranque");
+        std::puts("[steam_boot] no Steam copy (app 3314070): skipping the boot");
         return 77;
     }
 
@@ -205,7 +205,7 @@ int main() {
     });
 
     const auto r = ex.RunFromEntry(full ? 8000000000ull : kBoundedSteps);
-    std::printf("[steam_boot] pasos=%llu halted=%d eip=0x%08x %s\n", static_cast<unsigned long long>(r.steps_executed),
+    std::printf("[steam_boot] steps=%llu halted=%d eip=0x%08x %s\n", static_cast<unsigned long long>(r.steps_executed),
                 r.halted_cleanly, r.final_cpu.eip, r.error.c_str());
     if (const char* dump = std::getenv("SIMS2_DUMP_VA")) { // diagnosis: "va:len" of guest memory as hex (stdout only)
         const uint32_t va = static_cast<uint32_t>(std::strtoul(dump, nullptr, 0));
@@ -219,12 +219,12 @@ int main() {
         }
     }
     const auto& log = macky::steam_bridge::GuestSteamClientTrace();
-    for (const auto& i : log.interfaces) std::printf("[steam_boot] interfaz %s\n", i.c_str());
-    for (const auto& c : log.calls) std::printf("[steam_boot] llamada %s\n", c.c_str());
-    if (!log.untranslated.empty()) std::printf("[steam_boot] sin traducir: %s\n", log.untranslated.c_str());
+    for (const auto& i : log.interfaces) std::printf("[steam_boot] interface %s\n", i.c_str());
+    for (const auto& c : log.calls) std::printf("[steam_boot] call %s\n", c.c_str());
+    if (!log.untranslated.empty()) std::printf("[steam_boot] untranslated: %s\n", log.untranslated.c_str());
     for (const auto& q : shell_requests) std::printf("[steam_boot] shell %s\n", q.c_str());
-    for (const auto& o : kernel_objects) std::printf("[steam_boot] objeto %s\n", o.c_str());
-    for (const auto& m : message_boxes) std::printf("[steam_boot] mensaje %s\n", m.c_str());
+    for (const auto& o : kernel_objects) std::printf("[steam_boot] object %s\n", o.c_str());
+    for (const auto& m : message_boxes) std::printf("[steam_boot] message %s\n", m.c_str());
 
     assert(!r.decrypted_code_detected); // .text stays encrypted: no client here owns the game
     assert(!ex.DecryptedCodeReached());

@@ -75,7 +75,7 @@ const char* SourceKindName(SourceKind k) {
     switch (k) {
     case SourceKind::Steam: return "Steam";
     case SourceKind::EaApp: return "EA App";
-    case SourceKind::Disc: return "Disco";
+    case SourceKind::Disc: return "Disc";
     }
     return "?";
 }
@@ -119,7 +119,7 @@ const std::vector<KnownExe>& KnownExes() {
         // Development only: a 2008 disc-build exe (SecuROM sections) paired with the EA data. It is what the
         // port runs today (coverage-rld-s2mg); it is never offered to users as a source.
         {"94ca5098cc5d715d883304e6850d4ab043c47cc4c142dbfa85f82edb37d44cb0",
-         "Desarrollo: Sims2EP9.exe de disco 2008 (secciones SecuROM) con datos de EA; no es una fuente soportada", SourceKind::Disc, false},
+         "Development: 2008 disc Sims2EP9.exe (SecuROM sections) with EA data; not a supported source", SourceKind::Disc, false},
     };
     return k;
 }
