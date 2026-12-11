@@ -8,8 +8,8 @@ First read the org rules in `../AGENTS.md` and the symptom index in `../macky-co
 
 **Pleasantview 3D running live on native Apple Silicon Metal 4** (no Rosetta or Wine: green grass, clean streets, water with reflections, houses, trees, CoreAudio audio, the whole neighborhood UI and the Families panel). As of 2026-12-09 (`main`: `macky-core` `23f434d`, `sims2-mac` `66014f1`):
 
-- **Native module:** `sims2_native.dylib` has **42,335 native functions** (ABI `0xa6f3e4f8`, built in about 77 s). Live: about **590 M x86 steps/s with 1.3 % interpreted**. A module with a stale ABI leaves everything in the interpreter (about 49 M steps/s), so check this first if the game is slow.
-- **Module frozen (Esteban, 2026-12-09):** it works very well, so keep it. Do not regenerate or replace it, keep `native_module=` in `launch.cfg`, and do not move Sims 2 to `macky-core`'s coverage-free translation; revisit once that translator is stable. Warn him before any `macky-core` change to the module ABI reaches this game.
+- **Translation engine** (native module, built with coverage): `sims2_native.dylib` has **42,335 native functions** (ABI `0xa6f3e4f8`, built in about 77 s). Live: about **590 M x86 steps/s with 1.3 % interpreted**. A translation engine with a stale ABI leaves everything in the interpreter (about 49 M steps/s), so check this first if the game is slow.
+- **Translation engine frozen (Esteban, 2026-12-09):** it works very well, so keep it. Do not regenerate or replace it, keep `native_module=` in `launch.cfg`, and do not move Sims 2 to `macky-core`'s coverage-free translation; revisit once that translator is stable. Warn him before any `macky-core` change to the module ABI reaches this game.
 - **Spatial audio:** verified live; with 5.1, the mix goes through `AUSpatialMixer` (`macky-core` `c855530`).
 - **UI:** click sounds work, clicks land where the pointer is, and Cmd+A works in text fields.
 - **Game Mode:** macOS turns it on in native full screen; `LSSupportsGameMode` comes from `macky_game_info_plist()` (`macky-core` `89ce071`).
