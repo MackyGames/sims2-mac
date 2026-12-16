@@ -45,9 +45,9 @@ SteamGuestReport PrepareSteamGuest(macky::X86HybridExecutor& exec, const SteamGu
         r.snapshot = macky::DecryptedSnapshotPath(setup.state_dir, setup.exe_sha256);
         exec.SetDecryptedImageSnapshot(r.snapshot);
     }
-    r.note = std::string("steam_api.dll ") + (r.steam_api_loaded ? "cargada" : "NO cargada (" + err + ")") +
-             " | steamclient.dll de Valve: " + (r.steamclient_dll.empty() ? "no hay en este Mac (el DRM la exige)" : r.steamclient_dll) +
-             " | Steam para Mac: " + (r.steam_pid ? "abierto (pid " + std::to_string(r.steam_pid) + ")" : "cerrado");
+    r.note = std::string("steam_api.dll ") + (r.steam_api_loaded ? "loaded" : "NOT loaded (" + err + ")") +
+             " | Valve's steamclient.dll: " + (r.steamclient_dll.empty() ? "none on this Mac (the DRM requires it)" : r.steamclient_dll) +
+             " | Steam for Mac: " + (r.steam_pid ? "open (pid " + std::to_string(r.steam_pid) + ")" : "closed");
     return r;
 }
 
