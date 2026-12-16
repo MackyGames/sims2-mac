@@ -14,7 +14,16 @@ First read the org rules in `../AGENTS.md` and the symptom index in `../macky-co
 - **UI:** click sounds work, clicks land where the pointer is, and Cmd+A works in text fields.
 - **Game Mode:** macOS turns it on in native full screen; `LSSupportsGameMode` comes from `macky_game_info_plist()` (`macky-core` `89ce071`).
 - **Direct full screen:** no bars and the Metal HUD says `Direct` (`macky-core` `2e8b7e0`, `sims2-mac` `0195326`).
-- **Tests:** `ctest` **7/7** here (`macky-core`'s tests are not included by default); `macky-core`'s `probar` **67/67** in all three modes.
+- **Tests:** `ctest` **7/7** here (`macky-core`'s tests are not included by default); `macky-core`'s `macky test` **68/68** in all three modes.
+- **Live validation 2026-12-10** (scripts in `guiones/`; evidence in each issue):
+  - **Closed after Esteban confirmed live:** #19 (shims; clicks in a window and in full screen) and #27 (Spanish: only `Res/Locale/Spanish/*` open).
+  - **Working:** family portraits; entering a lot (Live in Spanish); CAS; drags; focus; quitting by the red button (clean exit).
+  - **Bugs found, not fixed here:**
+    - Hand and other cursors never show; only the loading clock does (#28).
+    - The game keeps a clipboard apart from macOS (#20).
+    - "Preparing the game" did not find `clang++` with full Xcode selected, now fixed in `macky-core` #108 (#29).
+  - **#26 barn roof:** the lavender roof in Riverblossom is most likely EA's snow pass under the neighborhood light, still to compare with the Steam copy.
+  - **Still to see live:** saving and loading, and the white hover with a red X.
 
 Pending work is in the [sims2-mac Project](https://github.com/orgs/MackyGames/projects/3).
 

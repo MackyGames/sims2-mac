@@ -1,0 +1,24 @@
+# Language check (issue #27): with idioma.cfg = es, the selector, the neighborhood card and the neighborhood UI
+# must be in Spanish ("Elige un barrio en el que jugar", "Vista Gentil"). While it runs, `lsof` on the game shows
+# which Locale folder's packages are open (Res/Locale/Spanish).
+# Usage (see guiones/README.md):
+#   ../macky-core/tools/macky run build/TheSims2.app --env MACKY_GUION=$PWD/guiones/idioma_es.txt \
+#     --until "MACKY_GUION fin" --fail "MACKY_GUION .* fallo" --max 300
+# Game coordinates for the 1604x1008 window.
+
+tope 120s
+esperar_estado dibujando     # first frame with drawing (EA logo)
+esperar 1s
+clic 802 504                 # skips the video
+esperar 94s                  # virtual clock: the selector shows up around t~88 s
+captura sims2_es_selector.png
+clic 1088 476                # Pleasantview page
+esperar 5s
+clic 611 483                 # Pleasantview: opens its card
+esperar 3s
+captura sims2_es_ficha.png
+clic 756 731                 # the card's Play button
+esperar_draws 1000 120s
+esperar 120 cuadros
+captura sims2_es_barrio.png
+salir

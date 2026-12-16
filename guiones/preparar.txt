@@ -1,0 +1,17 @@
+# Issue #29: "Preparing the game" in a separate HOME (never the user's module). The script starts only after
+# preparation (macky::guion::FromEnv runs after RunPrepareScreen), so it checks the game then opens on the
+# freshly built module and reaches the selector. The log must show the preparation stages and
+# "modulo nativo: N funciones ARM64" pointing inside that HOME.
+# Usage (separate HOME, the real game folder and exe; see guiones/README.md):
+#   H=/tmp/sims2_prep_home; mkdir -p "$H/Library/Application Support/MackyGames/TheSims2"
+#   printf 'exe=%s\n' ~/Downloads/rld-s2mg/Sims2EP9.exe > "$H/Library/Application Support/MackyGames/TheSims2/launch.cfg"
+#   HOME=$H SIMS2_GAME_DIR="<UC folder>" ../macky-core/tools/macky run build/TheSims2.app \
+#     --env MACKY_GUION=$PWD/guiones/preparar.txt --until "MACKY_GUION fin" --fail "MACKY_GUION .* fallo" --max 1200
+
+tope 300s
+esperar_estado dibujando     # first frame with drawing (EA logo)
+esperar 1s
+clic 802 504                 # skips the video
+esperar 94s                  # virtual clock: the selector shows up around t~88 s
+captura sims2_prep_selector.png
+salir
