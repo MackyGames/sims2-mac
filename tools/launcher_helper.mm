@@ -1,0 +1,466 @@
+// The Sims 2 launcher's helper: finds, checks, copies and prepares the player's copy, and reads its pictures.
+// It answers with macky::steps lines (step_lines.hpp) on stdout and stops cleanly on SIGTERM, keeping what is done.
+//   scan                                    every copy on this Mac         {"result":"copy", ...} each, then done
+//   check <folder>                          one folder the player chose    {"result":"copy", ...}
+//   copy <root> <dest> <steam|ea|disc|pc>   copies or resumes
+//   remove <dest>                           deletes a copy of ours; never the original nor the saved games
+//   prepare <root>                          native module, before the first start
+//   art <root> [language]                   {"result":"picture","name":...,"png":<base64>} each; nothing is kept on disk
+//   unpack <zip> <folder>                   a .zip the player brought, into an empty folder
+//   settings                                {"result":"settings", ...}
+//   set <fullscreen|surround|share|log|setup> <0|1>
+//   set language <code|"">                  "" follows macOS
+//   set root <folder|"">                    where our copy is
+//   texts <locale folder>                   {"result":"text","key":...,"value":...} and {"result":"language",...} each
+//   before_play                             what has to be written before the game starts
+//   report <log> <zip>                      what happened the last time, to send by hand
+#import <Foundation/Foundation.h>
+#import <ImageIO/ImageIO.h>
+
+#include "macky/diag_export.hpp"
+#include "macky/formats/dbpf.hpp"
+#include "macky/game_launch.hpp"
+#include "macky/image_snapshot.hpp"
+#include "macky/install.hpp"
+#include "macky/locale.hpp"
+#include "macky/prepare_screen.hpp"
+#include "macky/shared_cache.hpp"
+#include "macky/step_lines.hpp"
+#include "macky/window_layer.hpp"
+#include "sims2/language.hpp"
+#include "sims2/launcher_data.hpp"
+#include "sims2/steam_guest.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <thread>
+
+namespace fs = std::filesystem;
+namespace steps = macky::steps;
+
+namespace {
+
+constexpr const char* kGameId = "sims2-mac";
+steps::Writer out;
+
+std::string StateDir() {
+    const std::string dir = macky::game::StateDir(macky::game::HomeDir(), "TheSims2");
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    return dir;
+}
+std::string UserProps() { return macky::game::HomeDir() + "/Documents/Games/The Sims 2/Config/userProps.xml"; }
+
+// ---- Copies ----
+
+void ReportCopy(const sims2::CopyCheck& c, const std::string& source) {
+    steps::Object o;
+    o.Text("result", "copy").Text("state", sims2::CopyStateName(c.state));
+    if (c.state != sims2::CopyState::NotTheGame) {
+        macky::install::Tree tree;
+        macky::install::Marker marker;
+        const bool ours = macky::install::ReadMarker(c.install.game_root, &marker) && marker.game_id == kGameId;
+        macky::install::ListTree(c.install.game_root, &tree);
+        // Steam's own folder is played where Steam put it: nothing is copied, and nothing there is ours to delete.
+        const bool in_place = !ours && c.install.kind == sims2::SourceKind::Steam && c.install.game_root.find("/steamapps/common/") != std::string::npos;
+        o.Flag("in_place", in_place);
+        o.Text("source", ours ? marker.source : in_place ? "steam" : source).Text("root", c.install.game_root).Text("exe", c.install.exe_path);
+        o.Flag("known", c.known_exe).Number("bytes", tree.bytes).List("packs", c.packs);
+        o.Flag("installed", ours && marker.complete).Flag("unfinished", ours && !marker.complete);
+        o.Text("origin", ours ? marker.origin : "");
+    }
+    out.Line(o);
+}
+
+int Scan() {
+    out.Running("scan");
+    ::unsetenv("SIMS2_GAME_DIR");  // a developer's shortcut, not a copy the player has
+    for (const auto& i : sims2::DetectInstalls()) {
+        if (steps::StopRequested()) return out.Cancelled("scan"), 2;
+        if (i.kind == sims2::SourceKind::Disc) {
+            out.Line(steps::Object().Text("result", "disc").Text("root", i.game_root));
+            continue;
+        }
+        const sims2::CopyCheck c = sims2::CheckCopy(i.game_root);
+        if (c.state != sims2::CopyState::NotForPlayers) ReportCopy(c, i.kind == sims2::SourceKind::Steam ? "steam" : "ea");
+    }
+    macky::sources::SteamApp app;
+    const std::string steam = macky::sources::DefaultSteamRoot();
+    std::error_code ec;
+    steps::Object o;
+    o.Text("result", "steam").Flag("has_library", fs::exists(steam, ec));
+    const bool listed = macky::sources::FindSteamApp(macky::sources::SteamLibraries(steam), sims2::kSteamAppId, app);
+    o.Flag("listed", listed).Flag("downloaded", listed && app.fully_installed);
+    out.Line(o);
+    out.Done("scan");
+    return 0;
+}
+
+int Copy(const std::string& root, const std::string& dest, const std::string& source) {
+    const sims2::CopyCheck c = sims2::CheckCopy(root);
+    if (c.state != sims2::CopyState::Ok) return out.Failed("copy", sims2::CopyStateName(c.state)), 1;
+    std::string current;
+    sims2::SetLauncherValue(StateDir(), "root", dest);  // from the first byte: an unfinished copy is found again
+    const auto r = macky::install::CopyGame(c.install.game_root, dest, {kGameId, source, c.install.game_root, false},
+                                            [&](const macky::install::Progress& p) {
+                                                current = p.current;
+                                                out.Running("copy", p.done, p.total, p.current);
+                                                return !steps::StopRequested();
+                                            });
+    if (r == macky::install::Result::Ok) return out.Done("copy"), 0;
+    if (r == macky::install::Result::Cancelled) return out.Cancelled("copy"), 2;
+    out.Failed("copy", macky::install::ResultName(r), current);
+    return 1;
+}
+
+// A .zip is unpacked by macOS' own tool, which never writes outside the folder.
+int Unpack(const std::string& zip, const std::string& folder) {
+    std::error_code ec;
+    if (fs::exists(folder, ec) && !fs::is_empty(folder, ec)) return out.Failed("unpack", "not_empty"), 1;
+    fs::create_directories(folder, ec);
+    out.Running("unpack");
+    NSTask* task = [NSTask new];
+    task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/ditto"];
+    task.arguments = @[ @"-x", @"-k", @(zip.c_str()), @(folder.c_str()) ];
+    task.standardOutput = NSFileHandle.fileHandleWithNullDevice;
+    task.standardError = NSFileHandle.fileHandleWithNullDevice;
+    task.standardInput = NSFileHandle.fileHandleWithNullDevice;  // a password is not asked for: it fails
+    if (![task launchAndReturnError:nil]) return out.Failed("unpack", "cannot_start"), 1;
+    while (task.running) {
+        if (steps::StopRequested()) {
+            [task terminate];
+            [task waitUntilExit];
+            fs::remove_all(folder, ec);
+            return out.Cancelled("unpack"), 2;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    if (task.terminationStatus != 0) {
+        const bool full = macky::install::FreeSpace(folder) < 100'000'000;
+        fs::remove_all(folder, ec);
+        return out.Failed("unpack", full ? "no_space" : "bad_zip"), 1;
+    }
+    return out.Done("unpack"), 0;
+}
+
+// ---- Preparing ----
+
+int Prepare(const std::string& root) {
+    out.Running("prepare");
+    const sims2::CopyCheck c = sims2::CheckCopy(root);
+    if (c.state != sims2::CopyState::Ok) return out.Failed("prepare", sims2::CopyStateName(c.state)), 1;
+    const std::string state = StateDir();
+    // The same values as the game's own preparation (src/main.cpp): both must agree on the module.
+    macky::prepare::ScreenParams p;
+    p.game_id = "TheSims2";
+    p.log_tag = "[TheSims2]";
+    p.exe_path = c.install.exe_path;
+    p.state_dir = state;
+    p.local_coverage_dir = state + "/" + sims2::CoverageDirName(c.exe_sha256);
+    p.module_path = state + "/" + sims2::NativeModuleName(c.exe_sha256);
+    p.recomp_args = {"--lift-section", ".securom"};
+    if (c.install.kind == sims2::SourceKind::Steam) p.image_snapshot = macky::DecryptedSnapshotPath(state, c.exe_sha256);
+    macky::prepare::Options o;
+    std::string why;
+    const auto result = [&](const char* mode) {
+        out.Line(steps::Object().Text("result", "prepare").Text("mode", mode));
+        out.Done("prepare");
+        return 0;
+    };
+    // Steam's code can be read only after Steam has approved the first start: that start goes without the module.
+    if (!macky::prepare::PrepareOptions(p, o, why)) return result("after_first_start");
+    macky::prepare::Preparer prep(o);
+    const macky::prepare::Plan plan = prep.Evaluate();
+    if (plan.tools_missing) return out.Failed("prepare", "tools_missing"), 1;
+    if (!plan.must_wait) return result(plan.module_to_load.empty() ? "slower" : "ready");
+    if (!prep.Start()) return out.Failed("prepare", "cannot_start"), 1;
+    for (;;) {
+        const macky::prepare::Progress now = prep.Poll();
+        if (steps::StopRequested()) return prep.Cancel(), out.Cancelled("prepare"), 2;  // finished parts stay on disk
+        if (now.finished) {
+            if (!now.success) return out.Failed("prepare", "build_failed", now.error), 1;
+            break;
+        }
+        if (now.stage == macky::prepare::Stage::Compiling) out.Running("prepare", now.done, now.total);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    if (!prep.Finish()) return out.Failed("prepare", "build_failed"), 1;
+    return result("ready");
+}
+
+// ---- Pictures ----
+
+constexpr uint32_t kImageType = 0x856DDBAC, kUiGroup = 0x499DB772;
+
+CGImageRef Picture(const std::string& pack_folder, const std::string& locale, uint32_t instance) {
+    macky::formats::DbpfArchive ui;
+    const std::string where = locale.empty() ? "/TSData/Res/UI/ui.package" : "/TSData/Res/Locale/" + locale + "/UI/ui.package";
+    if (pack_folder.empty() || !ui.OpenHostFile(pack_folder + where)) return nullptr;
+    for (const auto& e : ui.Entries()) {
+        std::vector<uint8_t> bytes;
+        if (e.type_id != kImageType || e.group_id != kUiGroup || e.instance_id != instance || !ui.ReadEntryDecompressed(e, bytes)) continue;
+        NSData* data = [NSData dataWithBytes:bytes.data() length:bytes.size()];
+        CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)data, nullptr);
+        CGImageRef image = src ? CGImageSourceCreateImageAtIndex(src, 0, nullptr) : nullptr;
+        if (src) CFRelease(src);
+        return image;
+    }
+    return nullptr;
+}
+
+struct Pixels {
+    size_t w = 0, h = 0;
+    std::vector<uint8_t> rgba;  // premultiplied
+    uint8_t* At(size_t x, size_t y) { return &rgba[(y * w + x) * 4]; }
+};
+CGContextRef Canvas(Pixels& p) {
+    CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef ctx = CGBitmapContextCreate(p.rgba.data(), p.w, p.h, 8, p.w * 4, cs, kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(cs);
+    return ctx;
+}
+Pixels Read(CGImageRef image) {
+    Pixels p;
+    if (!image) return p;
+    p.w = CGImageGetWidth(image), p.h = CGImageGetHeight(image);
+    if (p.w == 0 || p.h == 0 || p.w > 8192 || p.h > 8192) return {};
+    p.rgba.assign(p.w * p.h * 4, 0);
+    if (CGContextRef ctx = Canvas(p)) {
+        CGContextDrawImage(ctx, CGRectMake(0, 0, static_cast<CGFloat>(p.w), static_cast<CGFloat>(p.h)), image);
+        CGContextRelease(ctx);
+    }
+    CGImageRelease(image);
+    return p;
+}
+Pixels Cut(Pixels& p, size_t x0, size_t y0, size_t x1, size_t y1) {
+    Pixels c;
+    if (x1 <= x0 || y1 <= y0 || x1 > p.w || y1 > p.h) return c;
+    c.w = x1 - x0, c.h = y1 - y0;
+    for (size_t y = y0; y < y1; ++y) c.rgba.insert(c.rgba.end(), p.At(x0, y), p.At(x0, y) + c.w * 4);
+    return c;
+}
+Pixels Trim(Pixels p, uint8_t least = 3) {
+    size_t x0 = p.w, y0 = p.h, x1 = 0, y1 = 0;
+    for (size_t y = 0; y < p.h; ++y)
+        for (size_t x = 0; x < p.w; ++x)
+            if (p.At(x, y)[3] >= least) x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x + 1), y1 = std::max(y1, y + 1);
+    return Cut(p, x0, y0, x1, y1);
+}
+bool Send(const std::string& name, Pixels p) {
+    if (p.rgba.empty()) return false;
+    CGContextRef ctx = Canvas(p);
+    CGImageRef image = ctx ? CGBitmapContextCreateImage(ctx) : nullptr;
+    NSMutableData* png = [NSMutableData data];
+    CGImageDestinationRef dst = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)png, CFSTR("public.png"), 1, nullptr);
+    if (image && dst) CGImageDestinationAddImage(dst, image, nullptr);
+    const bool ok = image && dst && CGImageDestinationFinalize(dst);
+    if (dst) CFRelease(dst);
+    if (image) CGImageRelease(image);
+    if (ctx) CGContextRelease(ctx);
+    if (ok) out.Line(steps::Object().Text("result", "picture").Text("name", name).Text("png", [png base64EncodedStringWithOptions:0].UTF8String));
+    return ok;
+}
+
+// The upright logo in the player's language. The game has it alone only in English; FreeTime has it in every
+// language with its own name below, so that name is cut off at the emptiest row between the two.
+Pixels Logo(const sims2::Install& copy, const std::string& language) {
+    const sims2::Language* l = sims2::Find(language);
+    const std::string locale = l ? l->locale_folder : "";
+    const std::string base = sims2::PackFolder(copy, "Base");
+    if (locale.empty()) return Trim(Read(Picture(base, "", 0xBC800090)));
+    Pixels p = Read(Picture(sims2::PackFolder(copy, "EP7"), locale, 0x8CBB9323));
+    if (p.w != 500 || p.h != 500) return Trim(Read(Picture(base, "", 0xBC800090)));
+    size_t cut = 330;
+    int least = 256;
+    for (size_t y = 330; y < 400; ++y) {
+        int most = 0;
+        for (size_t x = 0; x < p.w; ++x) most = std::max<int>(most, p.At(x, y)[3]);
+        if (most < least) least = most, cut = y;
+    }
+    for (size_t y = cut - 40; y < cut; ++y) {
+        const float keep = std::min(1.0f, static_cast<float>(cut - y) / 5.0f);
+        for (size_t x = 0; x < p.w; ++x) {
+            uint8_t* c = p.At(x, y);
+            const float a = std::max(1.0f, static_cast<float>(c[3])) / 255.0f;
+            const bool of_the_name = static_cast<float>(std::min(c[0], c[2]) - c[1]) > 12.0f * a;  // its purple glow
+            for (int k = 0; k < 4; ++k) c[k] = of_the_name ? 0 : static_cast<uint8_t>(static_cast<float>(c[k]) * keep);
+        }
+    }
+    return Trim(Cut(p, 0, 0, p.w, cut));
+}
+
+int Art(const std::string& root, const std::string& language) {
+    const sims2::CopyCheck c = sims2::CheckCopy(root);
+    if (c.state == sims2::CopyState::NotTheGame) return out.Failed("art", "not_the_game"), 1;
+    const std::string base = sims2::PackFolder(c.install, "Base");
+    Send("logo", Logo(c.install, language));
+    Pixels map = Read(Picture(base, "", 0xCCC9AF70));
+    if (map.w > 24 && map.h > 24) Send("map", Cut(map, 12, 12, map.w - 12, map.h - 12));
+    for (const auto& [name, id] : std::map<std::string, uint32_t>{{"sim1", 0xCCC30170}, {"sim2", 0xCCC30171}, {"sim3", 0xCCC30172}, {"sim4", 0xCCC30175}})
+        Send(name, Trim(Read(Picture(base, "", id)), 1));
+    // Section icons: four states side by side (off, normal, selected, pointed at).
+    for (const auto& [name, id] : std::map<std::string, uint32_t>{{"home", 0xE9F50675}, {"packs", 0xCCC30090}, {"folder", 0xAC76E185}, {"gears", 0xE9F50665}}) {
+        Pixels strip = Read(Picture(base, "", id));
+        const size_t w = strip.w / 4;
+        Send("icon_" + name, Trim(Cut(strip, w, 0, 2 * w, strip.h), 41));
+        Send("icon_" + name + "_on", Trim(Cut(strip, 2 * w, 0, 3 * w, strip.h), 41));
+    }
+    // The small icon the catalog puts on what each pack brought; the last pack of the copy has all of them.
+    const std::vector<std::pair<const char*, uint32_t>> packs = {
+        {"EP1", 0xABBB0001}, {"EP2", 0xABBB0002}, {"EP3", 0xABBB0003}, {"SP1", 0xABBB0004}, {"SP2", 0xABBB0005},
+        {"EP4", 0xABBB0006}, {"EP5", 0xABBB0007}, {"SP4", 0xABBB0008}, {"SP5", 0xABBB0009}, {"EP6", 0xABBB000A},
+        {"SP6", 0xABBB000B}, {"EP7", 0xABBB000D}, {"EP8", 0xABBB0010}, {"EP9", 0xABBB0011}};
+    if (!c.packs.empty()) {
+        const std::string newest = sims2::PackFolder(c.install, c.packs.back());
+        for (const auto& [name, id] : packs) {
+            Pixels p = Read(Picture(newest, "", id));
+            for (size_t i = 0; i + 3 < p.rgba.size(); i += 4)  // one of them has magenta where it should be clear
+                if (p.rgba[i] > 240 && p.rgba[i + 1] < 16 && p.rgba[i + 2] > 240) std::fill_n(p.rgba.begin() + static_cast<long>(i), 4, uint8_t{0});
+            Send(name, std::move(p));
+        }
+    }
+    out.Done("art");
+    return 0;
+}
+
+// ---- Settings ----
+
+macky::locale::Resolution Language() {
+    // A language the game does not have gives English: the launcher shows the list anyway.
+    auto r = macky::locale::Resolve(macky::locale::SystemPreferredLanguages(), sims2::SupportedCodes(), macky::locale::ReadSavedLanguage(StateDir()));
+    if (r.code.empty()) r.code = r.suggested.empty() ? "en" : r.suggested;
+    return r;
+}
+
+int Settings() {
+    const std::string state = StateDir();
+    const auto language = Language();
+    const auto consent = macky::shared_cache::ReadConsent(state);
+    out.Line(steps::Object().Text("result", "settings")
+                 .Flag("fullscreen", macky::ReadRememberedFullscreen(state) == 1)
+                 .Flag("surround", sims2::Surround(UserProps(), state))
+                 .Flag("share", consent == macky::shared_cache::Consent::Yes)
+                 .Flag("share_asked", consent != macky::shared_cache::Consent::Unknown)
+                 .Flag("log", sims2::LauncherValue(state, "log") != "0")
+                 .Flag("setup", sims2::LauncherValue(state, "setup") == "1")
+                 .Text("root", sims2::LauncherValue(state, "root"))
+                 .Text("language", language.code)
+                 .Text("language_choice", language.source == "saved" ? language.code : ""));
+    return 0;
+}
+int Set(const std::string& key, bool on) {
+    const std::string state = StateDir();
+    const bool ok = key == "fullscreen" ? macky::WriteRememberedFullscreen(state, on)
+                  : key == "surround"   ? sims2::SetSurround(UserProps(), state, on)
+                  : key == "share"      ? macky::shared_cache::WriteConsent(state, on)
+                  : key == "setup"      ? sims2::SetLauncherValue(state, "setup", on ? "1" : "0")
+                  : key == "log"        ? sims2::SetLauncherValue(state, "log", on ? "1" : "0")
+                                        : false;
+    if (!ok) return out.Failed("set", "write_error", key), 1;
+    return Settings();
+}
+
+int SetText(const std::string& key, const std::string& value) {
+    const std::string state = StateDir();
+    bool ok = false;
+    if (key == "root") ok = sims2::SetLauncherValue(state, "root", value);
+    if (key == "language") {
+        std::error_code ec;
+        ok = value.empty() ? (fs::remove(state + "/idioma.cfg", ec), !ec) : sims2::Find(value) && macky::locale::WriteSavedLanguage(state, value);
+    }
+    if (!ok) return out.Failed("set", "write_error", key), 1;
+    return Settings();
+}
+
+int Texts(const std::string& folder) {
+    const auto table = [&](const std::string& code) {
+        std::ifstream in(folder + "/" + code + ".strings", std::ios::binary);
+        return macky::locale::ParseStrings(std::string((std::istreambuf_iterator<char>(in)), {}));
+    };
+    auto texts = table("en");
+    for (auto& [key, value] : table(Language().code)) texts[key] = value;
+    for (const auto& [key, value] : texts)
+        if (key.rfind("sims2.launcher.", 0) == 0) out.Line(steps::Object().Text("result", "text").Text("key", key).Text("value", value));
+    // Each language says "follow the system" by what macOS has today, so its name goes along.
+    const std::string system = macky::locale::Resolve(macky::locale::SystemPreferredLanguages(), sims2::SupportedCodes(), "").code;
+    out.Line(steps::Object().Text("result", "system_language").Text("name", macky::locale::NativeName(system.empty() ? "en" : system)));
+    for (const auto& code : sims2::SupportedCodes())
+        out.Line(steps::Object().Text("result", "language").Text("code", code).Text("name", macky::locale::NativeName(code)));
+    return out.Done("texts"), 0;
+}
+
+// The log of the last game with names and paths taken out, plus what the diagnostic export has (when there is any).
+int Report(const std::string& log, const std::string& zip) {
+    const std::string state = StateDir();
+    const sims2::CopyCheck c = sims2::CheckCopy(sims2::LauncherValue(state, "root"));
+    macky::diag::Options o;
+    o.app_name = "TheSims2";
+    o.exe_path = c.install.exe_path;
+    o.shader_cache_dir = state + "/shader_cache";
+    o.coverage_dir = state + "/" + sims2::CoverageDirName(c.exe_sha256);
+    o.log_path = log;
+    for (const auto& p : c.packs) o.extra_info.push_back({"pack", p});
+    std::error_code ec;
+    if (!c.install.exe_path.empty() && macky::diag::BuildZip(o, zip).ok) return out.Done("report"), 0;
+    // Before the first start there is nothing to export but the log and this Mac.
+    const std::string dir = std::string(NSTemporaryDirectory().UTF8String) + "sims2-report-" + std::to_string(::getpid());
+    fs::create_directories(dir, ec);
+    std::ifstream in(log, std::ios::binary);
+    std::ofstream(dir + "/log.txt") << macky::diag::SanitizeLog(std::string((std::istreambuf_iterator<char>(in)), {}), macky::game::HomeDir(),
+                                                                NSUserName().UTF8String, 2000);
+    std::ofstream(dir + "/info.txt") << "app=TheSims2\nmacos=" << NSProcessInfo.processInfo.operatingSystemVersionString.UTF8String
+                                     << "\ngpu=" << macky::diag::DefaultGpuName() << "\ncopy=" << sims2::CopyStateName(c.state) << "\nexe=" << c.exe_sha256 << "\n";
+    NSTask* task = [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:@"/usr/bin/ditto"]
+                                               arguments:@[ @"-c", @"-k", @(dir.c_str()), @(zip.c_str()) ]
+                                                   error:nil
+                                      terminationHandler:nil];
+    [task waitUntilExit];
+    fs::remove_all(dir, ec);
+    if (!task || task.terminationStatus != 0) return out.Failed("report", "write_error"), 1;
+    return out.Done("report"), 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    @autoreleasepool {
+        steps::InstallStopSignals();
+        const std::vector<std::string> a(argv + 1, argv + argc);
+        const std::string cmd = a.empty() ? "" : a[0];
+        const auto one_at_a_time = [&](const std::function<int()>& work) {
+            const steps::Lock lock(StateDir() + "/preparing.lock");
+            if (!lock.Held()) return out.Failed(cmd, "already_running"), 1;
+            return work();
+        };
+        if (cmd == "scan" && a.size() == 1) return Scan();
+        if (cmd == "check" && a.size() == 2) return ReportCopy(sims2::CheckCopy(a[1]), "pc"), 0;
+        if (cmd == "copy" && a.size() == 4) return one_at_a_time([&] { return Copy(a[1], a[2], a[3]); });
+        if (cmd == "remove" && a.size() == 2) return one_at_a_time([&] {
+            const auto r = macky::install::RemoveGame(a[1], kGameId);
+            if (r != macky::install::Result::Ok) return out.Failed("remove", macky::install::ResultName(r)), 1;
+            return out.Done("remove"), 0;
+        });
+        if (cmd == "prepare" && a.size() == 2) return one_at_a_time([&] { return Prepare(a[1]); });
+        if (cmd == "art" && (a.size() == 2 || a.size() == 3)) return Art(a[1], a.size() == 3 ? a[2] : "en");
+        if (cmd == "unpack" && a.size() == 3) return one_at_a_time([&] { return Unpack(a[1], a[2]); });
+        if (cmd == "texts" && a.size() == 2) return Texts(a[1]);
+        if (cmd == "report" && a.size() == 3) return Report(a[1], a[2]);
+        if (cmd == "before_play" && a.size() == 1) {
+            if (!sims2::ApplySurroundDefault(UserProps(), StateDir())) return out.Failed(cmd, "write_error"), 1;
+            return out.Done(cmd), 0;
+        }
+        if (cmd == "settings" && a.size() == 1) return Settings();
+        if (cmd == "set" && a.size() == 3 && (a[1] == "language" || a[1] == "root")) return SetText(a[1], a[2]);
+        if (cmd == "set" && a.size() == 3 && (a[2] == "0" || a[2] == "1")) return Set(a[1], a[2] == "1");
+        std::fprintf(stderr, "usage: sims2_launcher_helper scan | check <folder> | copy <root> <dest> <source> | remove <dest> |\n"
+                             "       prepare <root> | art <root> [language] | unpack <zip> <folder> | settings |\n"
+                             "       set <fullscreen|surround|share|log|setup> <0|1> | set <language|root> <value> | texts <folder> |\n"
+                             "       before_play | report <log> <zip>\n");
+        return 64;
+    }
+}

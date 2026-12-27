@@ -40,3 +40,7 @@ What to watch closely: technical terms deliberately left in English (shaders, pi
 ## New keys: jokes of the loading screen (2026-12-26)
 
 `sims2.joke.*` in the 22 languages. The first three are Esteban's; the rest and all the translations are by Claude, **all to review**: they have to be funny in the language, not literal, and use the words the game uses in it (the Grim Reaper, plumbob, Simlish).
+
+## New keys: the launcher (2026-12-27)
+
+`sims2.launcher.*` (208 texts) in the 22 languages. English and Spanish follow the screens Esteban approved; the rest are by Claude, **all to review**. Check against the game's box and macOS in that language: the words for expansions and stuff packs, Apple's own terms (Hide, Quit, Minimize, Show in Finder), the localized name of Program Files, and that buttons are not cut off (`fr`, `de`, `nl`, `th` and `ja` have the longest ones). Polish, Russian, Finnish, Czech and Hungarian write counts as "label: {0}" to avoid plural forms.

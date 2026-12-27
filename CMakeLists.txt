@@ -16,6 +16,7 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../macky-core" "${CMAKE_CURRENT_BI
 add_library(sims2_data STATIC
     src/delete_key.cpp
     src/language.cpp
+    src/launcher_data.cpp
     src/shader_prep.cpp
     src/sources.cpp
     src/steam_guest.cpp
@@ -111,6 +112,39 @@ macky_bundle_locale(TheSims2 GAME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/locale")
 # edges per exe SHA-256, no game bytes) into Resources/coverage. The .dylib is never packaged.
 macky_bundle_recomp(TheSims2 COVERAGE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/data/coverage")
 
+# The launcher's helper (tools/launcher_helper.mm), next to macky_recomp in Contents/Helpers.
+add_executable(sims2_launcher_helper tools/launcher_helper.mm)
+set_source_files_properties(tools/launcher_helper.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+target_link_libraries(sims2_launcher_helper PRIVATE sims2_data "-framework CoreGraphics" "-framework Foundation" "-framework ImageIO")
+add_dependencies(TheSims2 sims2_launcher_helper)
+
+# The launcher (SwiftUI): what opens with the app. It starts the game, TheSims2, which stays next to it.
+find_program(MACKY_SWIFTC swiftc REQUIRED)
+set(SIMS2_LAUNCHER_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/../macky-core/launcher/LauncherHelper.swift"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../macky-core/launcher/LauncherLayout.swift"
+    "${CMAKE_CURRENT_SOURCE_DIR}/launcher/Skin.swift"
+    "${CMAKE_CURRENT_SOURCE_DIR}/launcher/Model.swift"
+    "${CMAKE_CURRENT_SOURCE_DIR}/launcher/Wizard.swift"
+    "${CMAKE_CURRENT_SOURCE_DIR}/launcher/Launcher.swift"
+    "${CMAKE_CURRENT_SOURCE_DIR}/launcher/Main.swift"
+)
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/TheSims2Launcher"
+    COMMAND ${MACKY_SWIFTC} -swift-version 6 -parse-as-library -O -target arm64-apple-macosx26.0
+            ${SIMS2_LAUNCHER_SOURCES} -o "${CMAKE_BINARY_DIR}/TheSims2Launcher"
+    DEPENDS ${SIMS2_LAUNCHER_SOURCES}
+    COMMENT "Compiling the launcher (Swift)"
+    VERBATIM
+)
+add_custom_target(sims2_launcher ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/TheSims2Launcher" "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/MacOS/"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:sims2_launcher_helper>" "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers/"
+    COMMAND codesign --force --sign - "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers/sims2_launcher_helper"
+    DEPENDS "${CMAKE_BINARY_DIR}/TheSims2Launcher"
+)
+add_dependencies(sims2_launcher TheSims2 sims2_launcher_helper)
+
 # Seed pipeline list (keys only: shader hashes and state, no game bytes): the first start of a new
 # user already arrives compiled. Imported from friends' zips with macky-core/tools/import_friend_data.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/data/pso_manifest.tsv")
@@ -174,6 +208,11 @@ target_link_libraries(test_delete_key
 )
 add_test(NAME sims2_delete_key COMMAND test_delete_key)
 
+# The launcher's data (packs, which folder is a copy, sound setting) over synthetic folders.
+add_executable(test_launcher_data tests/test_launcher_data.cpp)
+target_link_libraries(test_launcher_data PRIVATE sims2_data)
+add_test(NAME sims2_launcher_data COMMAND test_launcher_data)
+
 # Sources of the user's copy (Steam / EA App / disc): detection + bounded SteamStub boot without a window.
 add_executable(test_steam_boot
     tests/test_steam_boot.cpp
@@ -225,6 +264,6 @@ target_link_libraries(sims2_loading_preview PRIVATE sims2_data "-framework AppKi
     "-framework CoreText" "-framework Foundation" "-framework ImageIO")
 
 # Tests rely on assert(); keep it active even in Release (see macky-core/CMakeLists.txt).
-foreach(sims2_test test_shader_prep test_language test_delete_key test_steam_boot test_boot_screen_sims2)
+foreach(sims2_test test_shader_prep test_language test_delete_key test_launcher_data test_steam_boot test_boot_screen_sims2)
     target_compile_options(${sims2_test} PRIVATE -UNDEBUG)
 endforeach()
