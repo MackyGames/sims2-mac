@@ -181,6 +181,12 @@ let allPacks: [Pack] = [
     .init(id: "EP9", name: "Mansion & Garden", stuff: true),
 ]
 
+/// Sharper icons put into the app when it was built (cmake/bundle_pack_art.cmake). Not every build has them.
+@MainActor let bundledPackIcons: [String: NSImage] = Dictionary(uniqueKeysWithValues: allPacks.compactMap { pack in
+    Bundle.main.url(forResource: pack.id, withExtension: "png", subdirectory: "packs")
+        .flatMap { NSImage(contentsOf: $0) }.map { (pack.id, $0) }
+})
+
 struct PackGrid: View {
     let skin: LauncherSkin
     let packs: [Pack]
@@ -211,7 +217,7 @@ struct PackIcon: View {
     let pack: Pack
     let side: CGFloat
     var body: some View {
-        if let image = art(pack.id) {
+        if let image = bundledPackIcons[pack.id] ?? art(pack.id) {
             Image(nsImage: image).resizable().interpolation(.high).scaledToFit().frame(width: side, height: side)
         } else {
             Image(systemName: "diamond.fill").resizable().scaledToFit().foregroundStyle(rgb(0x3F9A1F)).frame(width: side, height: side)

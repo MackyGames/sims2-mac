@@ -4,11 +4,20 @@
 
 | File | What is there |
 |---|---|
-| `launcher/Skin.swift` | Colors, fonts and pictures. The pictures are the game's own, read from the copy at run time |
+| `launcher/Skin.swift` | Colors, fonts and pictures. The pictures are the game's own, read from the copy at run time, except the pack icons below |
 | `launcher/Model.swift` | What the launcher knows and does. Every flow is here |
 | `launcher/Wizard.swift`, `launcher/Launcher.swift` | The screens |
 | `tools/launcher_helper.mm` | `Contents/Helpers/sims2_launcher_helper`: finds, checks, copies, prepares and changes settings. Its commands are listed at the top of the file |
 | `src/launcher_data.cpp` | Packs of a copy, which folder is a copy, sound setting |
+
+## Pack icons
+
+The copy only has 16 px pack icons, so the build puts sharper ones into `Contents/Resources/packs` (`cmake/bundle_pack_art.cmake`). They are EA's art: **they never enter git**, screenshots included.
+
+- Folder: `~/Library/Application Support/MackyGames/build-art/sims2/pack-icons` (change it with `-DSIMS2_PACK_ART_DIR=<folder>`), one `<pack id>.png` per pack (`EP1.png` … `EP9.png`, `SP1.png` … `SP8.png`).
+- Order: bundled icon, then the copy's own, then the green diamond.
+- Without the folder (CI, another Mac) the build succeeds without them. Releases are built on a Mac that has it.
+- The legal notice is in Settings > Legal notice.
 
 ## Which copies
 

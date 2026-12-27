@@ -101,5 +101,7 @@ struct Root: View {
         for stage in [Stage.ready, .offline, .gone, .steamClosed, .preparing, .failed] { model.stage = stage; await shot("launcher-\(stage)") }
         model.stage = .ready
         for section in LauncherSection.allCases.dropFirst() { model.section = section; await shot("launcher-\(section.rawValue)") }
+        model.showsLegal = true  // the last section is Settings
+        await shot("launcher-legal")
     }
 }

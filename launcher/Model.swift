@@ -58,7 +58,9 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
     var page = Page.loading
     var step = Step.welcome
     var stage = Stage.ready
-    var section = LauncherSection.home
+    var section = LauncherSection.home { didSet { showsLegal = false } }
+    /// The legal notice, over Settings.
+    var showsLegal = false
 
     // Texts
     private(set) var texts: [String: String] = [:]
