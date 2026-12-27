@@ -136,7 +136,7 @@ struct Launcher: View {
         let away = [.offline, .gone].contains(model.stage)
         let uninstall = switch model.uninstalling {
         case _ where away: "uninstall_away"
-        case .idle: "uninstall_detail"
+        case .idle: model.ours?.inPlace == true ? "uninstall_steam" : "uninstall_detail"
         case .running: "uninstall_running"
         case .failed: "uninstall_failed"
         }
@@ -151,7 +151,7 @@ struct Launcher: View {
                 PanelRow(skin: skin, title: L("sims2.launcher.saves_row"), detail: model.savesFolder.replacingOccurrences(of: NSHomeDirectory(), with: "~")) { Button(L("sims2.launcher.open_saves")) { model.openFolder(model.savesFolder) } }
                 PanelDivider(skin: skin)
                 PanelRow(skin: skin, title: L("sims2.launcher.uninstall"), detail: L("sims2.launcher.\(uninstall)")) {
-                    Button(L("sims2.launcher.uninstall") + "…") { confirmsUninstall = true }.disabled(away || model.stage == .preparing || model.uninstalling == .running)
+                    Button(L("sims2.launcher.uninstall") + "…") { if model.ours?.inPlace == true { model.uninstall() } else { confirmsUninstall = true } }.disabled(away || model.stage == .preparing || model.uninstalling == .running)
                 }
             }
         }

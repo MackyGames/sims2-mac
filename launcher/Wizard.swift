@@ -48,9 +48,9 @@ struct Wizard: View {
     private var step: Step { model.step }
     private var names: [String] {
         let all = ["copy", "place", "copying", "mods", "prepare"].map { L("sims2.launcher.step_\($0)") }
-        return model.asksWhere ? all : [all[0]] + all[2...]
+        return model.inPlace ? [all[0]] + all[3...] : model.asksWhere ? all : [all[0]] + all[2...]
     }
-    private var position: Int { model.asksWhere || step.shown < 1 ? step.shown : step.shown - 1 }
+    private var position: Int { step.shown < 1 ? 0 : model.inPlace ? max(0, step.shown - 2) : model.asksWhere ? step.shown : step.shown - 1 }
 
     var body: some View {
         let now = screen
@@ -154,6 +154,9 @@ struct Wizard: View {
         guard let copy = model.original else { return say("checking", back: back) }
         var text = copy.name + " · " + gigabytes(copy.bytes)
         if copy.packs.isEmpty { text += " · " + L("sims2.launcher.only_base") }
+        if copy.inPlace {
+            return Screen(title: L("sims2.launcher.found_title"), subtitle: text + ". " + L("sims2.launcher.steam_in_place"), back: back, next: act("sims2.launcher.next") { model.useInPlace() })
+        }
         if model.asksWhere { return Screen(title: L("sims2.launcher.found_title"), subtitle: text, back: back, next: act("sims2.launcher.choose_place") { model.goToPlace() }) }
         text += ". " + L("sims2.launcher.goes_to", model.disks.first { $0.id == model.chosenDisk }?.name ?? "")
         return Screen(title: L("sims2.launcher.found_title"), subtitle: text, back: back, others: [act("sims2.launcher.change_place") { model.goToPlace() }],
@@ -267,7 +270,7 @@ struct Wizard: View {
         PanelCard(skin: skin) {
             PanelRow(skin: skin, title: L("sims2.launcher.mods_row"), detail: L("sims2.launcher.mods_row_detail")) { Button(L("sims2.launcher.open_mods")) { model.openFolder(model.modsFolder) } }
             PanelDivider(skin: skin)
-            PanelRow(skin: skin, title: L("sims2.launcher.replace_row"), detail: L("sims2.launcher.replace_row_detail")) { Button(L("sims2.launcher.open_game")) { model.openFolder(model.root) } }
+            PanelRow(skin: skin, title: L("sims2.launcher.replace_row"), detail: L(model.inPlace ? "sims2.launcher.replace_row_steam" : "sims2.launcher.replace_row_detail")) { Button(L("sims2.launcher.open_game")) { model.openFolder(model.root) } }
         }
         Text(L("sims2.launcher.mods_later")).font(skin.text(13))
         thinking

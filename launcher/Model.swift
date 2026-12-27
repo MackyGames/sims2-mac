@@ -8,11 +8,13 @@ struct GameCopy: Equatable {
     var bytes: Int64
     var packs: [String]
     var installed: Bool, unfinished: Bool
+    var inPlace: Bool                         // Steam's own folder: played from there, never copied nor deleted
+    var playable: Bool { installed || (inPlace && state == "ok") }
 
     init(_ line: HelperLine) {
         state = line.text("state"); source = line.text("source"); root = line.text("root"); exe = line.text("exe"); origin = line.text("origin")
         bytes = line.number("bytes"); packs = line.list("packs")
-        installed = line.flag("installed"); unfinished = line.flag("unfinished")
+        installed = line.flag("installed"); unfinished = line.flag("unfinished"); inPlace = line.flag("in_place")
     }
     @MainActor var name: String {
         switch source {
@@ -184,9 +186,9 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
         _ = await ask(["settings"], read)
         await loadTexts()
         await refresh()
-        if let ours, ours.installed, setupDone {
+        if let ours, ours.playable, setupDone {
             page = .launcher
-        } else if let ours, ours.installed {
+        } else if let ours, ours.playable {
             step = .mods; page = .wizard          // copied, but closed before the end
         } else if let ours, ours.unfinished {
             step = .interrupted; page = .wizard
@@ -268,7 +270,20 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
         }
     }
 
-    func choose(_ copy: GameCopy) { original = copy; step = .found; prepareWhere() }
+    func choose(_ copy: GameCopy) { original = copy; step = .found; if copy.inPlace { asksWhere = false } else { prepareWhere() } }
+
+    /// Steam's copy is played from Steam's folder: nothing to copy, so it goes straight to the mods.
+    func useInPlace() {
+        guard let original, original.inPlace else { return }
+        Task {
+            await set("root", original.root)
+            ours = original                   // just checked: reading the disk again would only make the player wait
+            step = .mods
+            await loadArt()
+        }
+    }
+    /// The copy chosen, or the installed one, stays where Steam put it. Before choosing, the one offered counts.
+    var inPlace: Bool { (original ?? ours ?? (step == .source ? found.first : nil))?.inPlace == true }
 
     /// A folder or a .zip the player picked.
     func pick() {
@@ -384,6 +399,7 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
     /// false: some of it is still there, and we still know where.
     @discardableResult private func erase() async -> Bool {
         guard !root.isEmpty else { return true }
+        guard ours?.inPlace != true else { return false }  // Steam's folder is not ours to delete
         if case .failed(let code, _) = await ask(["remove", root]), code != "dest_missing" { return false }
         await set("root", "")
         ours = nil
@@ -489,13 +505,15 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Task {
             var ok = false
-            _ = await ask(["check", url.path]) { line in ok = ok || line.flag("installed") }
+            _ = await ask(["check", url.path]) { line in ok = ok || GameCopy(line).playable }
             if ok { await set("root", url.path); await refresh(); await loadArt() }
         }
     }
     enum Uninstall { case idle, running, failed }
     private(set) var uninstalling = Uninstall.idle
     func uninstall() {
+        // Steam removes what Steam installed, and it asks the player first.
+        if ours?.inPlace == true { NSWorkspace.shared.open(URL(string: "steam://uninstall/3314070")!); return }
         uninstalling = .running
         Task {
             guard await erase() else { uninstalling = .failed; return }

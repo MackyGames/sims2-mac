@@ -66,7 +66,10 @@ void ReportCopy(const sims2::CopyCheck& c, const std::string& source) {
         macky::install::Marker marker;
         const bool ours = macky::install::ReadMarker(c.install.game_root, &marker) && marker.game_id == kGameId;
         macky::install::ListTree(c.install.game_root, &tree);
-        o.Text("source", ours ? marker.source : source).Text("root", c.install.game_root).Text("exe", c.install.exe_path);
+        // Steam's own folder is played where Steam put it: nothing is copied, and nothing there is ours to delete.
+        const bool in_place = !ours && c.install.kind == sims2::SourceKind::Steam && c.install.game_root.find("/steamapps/common/") != std::string::npos;
+        o.Flag("in_place", in_place);
+        o.Text("source", ours ? marker.source : in_place ? "steam" : source).Text("root", c.install.game_root).Text("exe", c.install.exe_path);
         o.Flag("known", c.known_exe).Number("bytes", tree.bytes).List("packs", c.packs);
         o.Flag("installed", ours && marker.complete).Flag("unfinished", ours && !marker.complete);
         o.Text("origin", ours ? marker.origin : "");

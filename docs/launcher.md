@@ -14,7 +14,7 @@
 
 | Copy | In the launcher | Starts today |
 |---|---|---|
-| Steam (Legacy Collection) | Found by itself in every Steam library | Not tried to the end: needs the player's Steam session |
+| Steam (Legacy Collection) | Found by itself in every Steam library. **Played from Steam's folder: never copied, never deleted** (`in_place` in the helper's answer); uninstalling is asked to Steam | Not tried to the end: needs the player's Steam session |
 | EA App (Ultimate Collection) | Found in bottles, or brought as a `.zip` or folder | No: EA's activation is not supported yet |
 | Installed on a PC from the discs | `.zip` or folder | No: SecuROM |
 | Discs or ISO, Mac App Store (Super Collection) | Shown disabled, "coming soon" | No |
@@ -23,7 +23,7 @@ The development exe is recognized and refused (`NotForPlayers`): it is not a sou
 
 ## What it writes
 
-- `~/Library/Application Support/MackyGames/TheSims2/launcher.cfg`: where our copy is, whether the setup ended, surround and the failure log.
+- `~/Library/Application Support/MackyGames/TheSims2/launcher.cfg`: where the game is (our copy, or Steam's folder), whether the setup ended, surround and the failure log.
 - `idioma.cfg`, `pantalla_completa.cfg`, `cache_compartida.cfg`: the same files the game uses.
 - `SoundOutputMode` in the game's `userProps.xml`: `5.1` unless the player turned surround off. Before the first game the file does not exist, so the launcher creates it with that and `propertyRevision` 6: the game discards a file without its revision, and takes everything else from `globalProps.xml`.
 - `~/Library/Logs/MackyGames/The Sims 2.log`, when the failure log is on.

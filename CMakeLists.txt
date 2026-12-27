@@ -117,12 +117,6 @@ add_executable(sims2_launcher_helper tools/launcher_helper.mm)
 set_source_files_properties(tools/launcher_helper.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 target_link_libraries(sims2_launcher_helper PRIVATE sims2_data "-framework CoreGraphics" "-framework Foundation" "-framework ImageIO")
 add_dependencies(TheSims2 sims2_launcher_helper)
-add_custom_command(TARGET TheSims2 POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:sims2_launcher_helper>" "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers/"
-    COMMAND codesign --force --sign - "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers/sims2_launcher_helper"
-    COMMENT "Copying the launcher's helper into TheSims2.app/Contents/Helpers"
-)
 
 # The launcher (SwiftUI): what opens with the app. It starts the game, TheSims2, which stays next to it.
 find_program(MACKY_SWIFTC swiftc REQUIRED)
@@ -144,9 +138,12 @@ add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/TheSims2Launcher"
 )
 add_custom_target(sims2_launcher ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/TheSims2Launcher" "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/MacOS/"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:sims2_launcher_helper>" "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers/"
+    COMMAND codesign --force --sign - "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers/sims2_launcher_helper"
     DEPENDS "${CMAKE_BINARY_DIR}/TheSims2Launcher"
 )
-add_dependencies(sims2_launcher TheSims2)
+add_dependencies(sims2_launcher TheSims2 sims2_launcher_helper)
 
 # Seed pipeline list (keys only: shader hashes and state, no game bytes): the first start of a new
 # user already arrives compiled. Imported from friends' zips with macky-core/tools/import_friend_data.
