@@ -25,7 +25,7 @@ The development exe is recognized and refused (`NotForPlayers`): it is not a sou
 
 - `~/Library/Application Support/MackyGames/TheSims2/launcher.cfg`: where our copy is, whether the setup ended, surround and the failure log.
 - `idioma.cfg`, `pantalla_completa.cfg`, `cache_compartida.cfg`: the same files the game uses.
-- `SoundOutputMode` in the game's `userProps.xml`: `5.1` unless the player turned surround off. The file does not exist before the first game, so the launcher writes it from the second start on.
+- `SoundOutputMode` in the game's `userProps.xml`: `5.1` unless the player turned surround off. Before the first game the file does not exist, so the launcher creates it with that and `propertyRevision` 6: the game discards a file without its revision, and takes everything else from `globalProps.xml`.
 - `~/Library/Logs/MackyGames/The Sims 2.log`, when the failure log is on.
 
 ## Checking it

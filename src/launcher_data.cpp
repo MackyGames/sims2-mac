@@ -171,15 +171,24 @@ bool Surround(const std::string& user_props, const std::string& state_dir) {
 bool SetSurround(const std::string& user_props, const std::string& state_dir, bool on) {
     if (!SetLauncherValue(state_dir, "surround", on ? "1" : "0")) return false;
     const std::string xml = ReadText(user_props);
-    if (xml.empty()) return true;  // the game creates it: ApplySurroundDefault writes the choice then
+    if (xml.empty()) return true;  // ApplySurroundDefault writes the choice before the first game
     if (Surround(user_props, state_dir) == on && !SoundOutputMode(xml).empty()) return true;
     const std::string updated = WithSoundOutputMode(xml, on ? "5.1" : "stereo");
     return !updated.empty() && macky::game::WriteFileAtomic(user_props, updated);
 }
 
 bool ApplySurroundDefault(const std::string& user_props, const std::string& state_dir) {
-    const std::string xml = ReadText(user_props);
-    if (xml.empty() || !SoundOutputMode(xml).empty()) return true;
+    std::string xml = ReadText(user_props);
+    if (!SoundOutputMode(xml).empty()) return true;
+    if (xml.empty()) {
+        if (!Surround(user_props, state_dir)) return true;
+        // Before the first game there is no file. Everything it does not say comes from the game's globalProps.xml,
+        // but the game throws the file away unless it has the same revision (6 in every pack).
+        std::error_code ec;
+        fs::create_directories(fs::path(user_props).parent_path(), ec);
+        xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<cGZPropertySetString>\n"
+              "  <AnyUint32 key=\"propertyRevision\" type=\"0xeb61e4f7\">6</AnyUint32>\n</cGZPropertySetString>\n";
+    }
     const std::string updated = WithSoundOutputMode(xml, Surround(user_props, state_dir) ? "5.1" : "stereo");
     return !updated.empty() && macky::game::WriteFileAtomic(user_props, updated);
 }

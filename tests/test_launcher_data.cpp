@@ -55,9 +55,10 @@ int main() {
     assert(CheckCopy((t / "photos").string()).state == CopyState::NotTheGame);
     assert(CheckCopy((t / "nothing").string()).state == CopyState::NotTheGame);
 
-    // Surround: on by default, applied once the game has its file, and never over a choice made in the game.
+    // Surround: on by default, from the first game on, and never over a choice made in the game.
     const std::string props = (t / "Config/userProps.xml").string(), state = (t / "state").string();
-    assert(Surround(props, state) && ApplySurroundDefault(props, state) && !fs::exists(props));
+    assert(Surround(props, state) && ApplySurroundDefault(props, state));
+    assert(SoundOutputMode(Get(props)) == "5.1" && Get(props).find("\"propertyRevision\" type=\"0xeb61e4f7\">6<") != std::string::npos);
     const std::string head = "<?xml version=\"1.0\"?>\n<cGZPropertySetString>\n", tail = "</cGZPropertySetString>\n";
     const std::string other = "  <AnyString key=\"lastLoadedNeighborhood\" type=\"0x0b8bea18\"></AnyString>\n";
     Put(props, head + other + tail);
@@ -72,6 +73,7 @@ int main() {
     assert(!ApplySurroundDefault(props, state) && Get(props) == "garbage");
     fs::remove(props);
     assert(SetSurround(props, state, false) && !Surround(props, state));
+    assert(ApplySurroundDefault(props, state) && !fs::exists(props));  // stereo is what the game does by itself
 
     assert(SetLauncherValue(state, "copy", "/a b/c") && LauncherValue(state, "copy") == "/a b/c" && LauncherValue(state, "surround") == "0");
     fs::remove_all(t);
