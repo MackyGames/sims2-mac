@@ -461,6 +461,17 @@ int main(int argc, char** argv) {
         }
     }
 
+    // Which copy this exe is (sims2/sources.hpp, by SHA-256): coverage map and native module are per exe, and
+    // the Steam copy runs with its own data root and the Steam client bridge (sims2/steam_guest.hpp).
+    std::string exe_sha256;
+    bool steam_exe = false;
+    if (!exe_path.empty()) {
+        const auto info = macky::sources::InspectExe(exe_path);
+        exe_sha256 = info.ok ? info.sha256 : std::string();
+        const sims2::KnownExe* known = exe_sha256.empty() ? nullptr : sims2::FindKnownExe(exe_sha256);
+        steam_exe = known && known->kind == sims2::SourceKind::Steam;
+    }
+
     // The game's own loading screen, from the copy that is about to run (.../<pack>/TSBin/Sims2EP9.exe).
     auto art = sims2::LoadBootArt(exe_path.empty() ? game_root : fs::path(exe_path).parent_path().parent_path().parent_path().string());
     if (!art) art = sims2::LoadBootArt(game_root);
@@ -470,16 +481,18 @@ int main(int argc, char** argv) {
     // The defaults were measured on an M4 Pro and only size the first launch; a stage already done shows full.
     const std::string loading_times = state_dir + "/loading.tsv";
     const bool launched_before = fs::exists(loading_times, ec);
-    auto plan = std::make_unique<macky::progress::Plan>(std::vector<macky::progress::StageDef>{{"shaders", 0.3}, {"native", 43.0}, {"engine", 8.0}}, loading_times);
+    auto plan = std::make_unique<macky::progress::Plan>(steam_exe
+        ? std::vector<macky::progress::StageDef>{{"shaders", 0.3}, {"native", 43.0}, {"steam", 100.0}, {"engine", 8.0}}
+        : std::vector<macky::progress::StageDef>{{"shaders", 0.3}, {"native", 43.0}, {"engine", 8.0}}, loading_times);
     bool plan_known = !launched_before; // until we know what is already converted, a later launch does not claim that nothing is
-    const auto joke_seed = static_cast<uint64_t>(std::chrono::system_clock::now().time_since_epoch().count() / 1000003);
+    sims2::LoadingJokes jokes(state_dir + "/jokes.txt");
     const auto screen_start = std::chrono::steady_clock::now();
     const bool reduce_motion = macky::boot_screen::ReduceMotionEnabled();
     auto draw_ui = [&](macky::boot_screen::State st) {
         if (plan_known) macky::boot_screen::ApplySnapshot(plan->Take(), st);
         st.time_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - screen_start).count();
         st.reduce_motion = reduce_motion;
-        if (st.detail.empty()) st.detail = sims2::LoadingJoke(joke_seed, st.time_s); // the second line, unless there is something to say
+        if (st.detail.empty()) st.detail = jokes.Text(st.time_s); // the second line, unless there is something to say
         boot_screen->Draw(st);
         macky::boot_screen::DescribeLoading(window, st);
     };
@@ -511,16 +524,6 @@ int main(int argc, char** argv) {
         dsound->GetSpeakerConfig(&speaker_cfg);
     }
 
-    // Which copy this exe is (sims2/sources.hpp, by SHA-256): coverage map and native module are per exe, and
-    // the Steam copy runs with its own data root and the Steam client bridge (sims2/steam_guest.hpp).
-    std::string exe_sha256;
-    bool steam_exe = false;
-    if (!exe_path.empty()) {
-        const auto info = macky::sources::InspectExe(exe_path);
-        exe_sha256 = info.ok ? info.sha256 : std::string();
-        const sims2::KnownExe* known = exe_sha256.empty() ? nullptr : sims2::FindKnownExe(exe_sha256);
-        steam_exe = known && known->kind == sims2::SourceKind::Steam;
-    }
     const std::string coverage_dir = state_dir + "/" + sims2::CoverageDirName(exe_sha256);
     if (coverage_cfg && !std::getenv("MACKY_COVERAGE")) ::setenv("MACKY_COVERAGE", coverage_dir.c_str(), 1);
 
@@ -605,6 +608,7 @@ int main(int argc, char** argv) {
 
     std::string hybrid_summary = macky::L("sims2.hybrid.no_exe");
     bool ea_activation = false;     // stopped at EA's Activation.dll, which has no support yet: EA's servers were never reached
+    std::string steam_error;        // what Steam's protection answered instead of unlocking the game
     bool hybrid_clean_exit = false; // the game quit by itself (ExitProcess from its own menu)
     if (!exe_path.empty()) {
         std::atomic<bool> hybrid_done{false};
@@ -641,14 +645,36 @@ int main(int argc, char** argv) {
         }
         // Help > "Language…": reopen the picker (the choice applies on the next launch).
         macky::locale::InstallMenu();
-        plan->Begin("engine");
-        ui_state.status = macky::L("macky.loading.starting");
+        // Steam's protection works on the exe before the first instruction of the game: a stage of its own.
+        bool steam_unlocking = steam_exe;
+        plan->Begin(steam_exe ? "steam" : "engine");
+        ui_state.status = macky::L(steam_exe ? "macky.loading.steam" : "macky.loading.starting");
         ui_state.count.clear();
-        const uint64_t files_before = macky::Win32Vfs::FilesOpened();
+        uint64_t files_before = macky::Win32Vfs::FilesOpened();
+        // How far the stage is against its last launches: work done by the protection, then files the game has opened.
+        auto follow_loading = [&] {
+            const auto* ex = steam_unlocking ? active_exec.load(std::memory_order_acquire) : nullptr;
+            if (ex) plan->CountLikeLastRun(ex->ProbeLive().steps / 1000000);
+            if (ex && ex->DecryptedCodeReached()) {
+                steam_unlocking = false;
+                files_before = macky::Win32Vfs::FilesOpened();
+                plan->Begin("engine");
+                ui_state.status = macky::L("macky.loading.starting");
+            }
+            if (!steam_unlocking) plan->CountLikeLastRun(macky::Win32Vfs::FilesOpened() - files_before);
+        };
+        // Its message is said on our screen, not in a dialog over it.
+        if (steam_exe) {
+            macky::SetMessageBoxFilter([&](const std::string& text, const std::string& caption, uint32_t) {
+                if (caption != "Steam Error") return 0;
+                steam_error = text;
+                return static_cast<int>(macky::kIdOk);
+            });
+        }
         // The game's first picture: from here on it has the window.
         auto finish_loading = [&] {
             if (plan->Take().finished) return;
-            plan->CountLikeLastRun(macky::Win32Vfs::FilesOpened() - files_before);
+            follow_loading();
             plan->Finish();
             macky::boot_screen::StopDescribingLoading(window);
             std::cout << "[TheSims2] loading:";
@@ -937,10 +963,10 @@ int main(int argc, char** argv) {
                 macky::PresentTexturedQuad(device, game_tex, vp.w / kPxWidth, vp.h / kPxHeight,
                                     static_cast<float>(gc.w) / game_tex_w, static_cast<float>(gc.h) / game_tex_h);
             } else {
-                // Until the first Present: how many files the game has opened against its last launches.
+                // Until the first Present.
                 const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - worker_start).count();
                 ui_state.pulse = 0.5f + 0.5f * std::sin(t * 3.9f);
-                plan->CountLikeLastRun(macky::Win32Vfs::FilesOpened() - files_before);
+                follow_loading();
                 draw_ui(ui_state);
             }
             SDL_Delay(16);
@@ -948,6 +974,7 @@ int main(int argc, char** argv) {
         close_flow.CloseDialog(); // the game ended while the question was open: nothing left to ask
         user_quit = close_flow.UserQuit();
         worker.join();
+        macky::SetMessageBoxFilter({});
         cursor.Reset();
         if (game_tex) game_tex->Release();
     }
@@ -962,6 +989,14 @@ int main(int argc, char** argv) {
         ui_state.status = macky::L("sims2.boot.ea_activation");
         ui_state.detail = macky::L("sims2.boot.ea_activation_detail");
     }
+    if (!steam_error.empty()) {
+        hybrid_clean_exit = false; // the protection quits after its message: the screen stays to say it
+        const std::string code = sims2::SteamErrorCode(steam_error);
+        const bool account = sims2::SteamAccountLacksGame(code);
+        ui_state.status = macky::L(account ? "sims2.boot.steam_account" : "sims2.boot.steam_refused");
+        ui_state.detail = account ? macky::L("sims2.boot.steam_account_detail") : macky::L("sims2.boot.steam_refused_detail", {code});
+    }
+    if (ea_activation || !steam_error.empty()) plan->Fail(); // the stage stops moving: nothing is running any more
     plan->Cancel(); // the game never got to its first picture: the bar stays where it was
     ui_state.pulse = 0.0f;
     draw_ui(ui_state);

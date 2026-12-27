@@ -28,7 +28,7 @@ constexpr double kTileX = 256.5, kTileY = 224.5, kTileW = 105.5, kTileH = 106.5,
 constexpr double kBarX = 256.5, kBarY = 198, kBarW = 787, kBarH = 19.5, kBarR = 7;
 constexpr double kGridCx = 650, kGridCy = 491;
 
-constexpr double kTextY = 655, kTextW = 600; // first baseline
+constexpr double kTextCy = kTileY + 4 * kPitchY + kTileH / 2, kTextW = 600; // the text sits in the last row of tiles
 constexpr double kSplashTime = 1.3, kCalmTime = 0.9;
 constexpr double kPopGap = 0.36;   // seconds between two white pops: under three per second
 constexpr double kPopTime = 0.55, kHopTime = 0.6;
@@ -133,9 +133,12 @@ public:
             // Points on the smallest windows, plate pixels on the rest.
             const CGFloat px = std::max<CGFloat>(t.scale, 0.5) / k_;
             const CGFloat big = std::max<CGFloat>(16, 13 * px), small = std::max<CGFloat>(14, 11 * px);
-            DrawText(c, macky::boot_screen::StatusLine(s), kGridCx, kTextY, kTextW, big, true, kCTLineTruncationEnd);
-            DrawText(c, s.detail, kGridCx, kTextY + small * 1.7, kTextW, small, false, kCTLineTruncationEnd);
-            DrawText(c, s.hint, kGridCx, kTextY + small * 3.1, kTextW, small, false, kCTLineTruncationEnd);
+            // The block is centered in the row: capital height above the first baseline, `step` to the next ones.
+            const CGFloat step = small * 1.6, lines = s.hint.empty() ? 1 : 2;
+            const CGFloat first = kTextCy + (big * 0.72 - step * lines) / 2;
+            DrawText(c, macky::boot_screen::StatusLine(s), kGridCx, first, kTextW, big, true, kCTLineTruncationEnd);
+            DrawText(c, s.detail, kGridCx, first + step, kTextW, small, false, kCTLineTruncationEnd);
+            DrawText(c, s.hint, kGridCx, first + step * 2, kTextW, small, false, kCTLineTruncationEnd);
             CGContextRelease(c);
         }
     }
@@ -191,7 +194,7 @@ private:
         }
         // White text needs a darker panel (4.5:1): the navy the panel already has behind the logo, with soft edges.
         for (uint32_t y = 0; y < h; ++y) {
-            const double py = (y - h / 2.0) / k_ + kGridCy, dy = std::abs(py - (kTextY + 8)), a = .66 * Smooth((86 - dy) / 46);
+            const double py = (y - h / 2.0) / k_ + kGridCy, dy = std::abs(py - kTextCy), a = .66 * Smooth((86 - dy) / 46);
             if (a <= 0) continue;
             for (uint32_t x = 0; x < w; ++x) {
                 const double v = a * Smooth((352 - std::abs((x - w / 2.0) / k_)) / 60);
@@ -250,7 +253,7 @@ private:
             if (!backlog) last_pop_ = s.time_s;
         }
     }
-    static bool TextRow(int tile) { return tile / kCols == 3 && tile % kCols > 0 && tile % kCols < kCols - 1; }
+    static bool TextRow(int tile) { return tile / kCols == 4 && tile % kCols > 0 && tile % kCols < kCols - 1; }
     size_t Tile(int nth) const { return static_cast<size_t>(order_[static_cast<size_t>(nth)]); }
 
     void DrawTiles(CGContextRef c, const State& s) {

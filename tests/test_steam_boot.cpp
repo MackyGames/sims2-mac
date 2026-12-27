@@ -98,6 +98,9 @@ void InitFakeClient() {
 } // namespace
 
 int main() {
+    assert(sims2::SteamErrorCode("Application load error 6:0000065432") == "6:0000065432");
+    assert(sims2::SteamErrorCode("no code") == "no code");
+    assert(sims2::SteamAccountLacksGame("6:0000065432") && !sims2::SteamAccountLacksGame("S:0000065432"));
     setenv("MACKY_MSGBOX", "ok", 1); // never open an NSAlert from a test
 
     const auto installs = sims2::DetectInstalls();

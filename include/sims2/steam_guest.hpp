@@ -44,4 +44,9 @@ SteamGuestReport PrepareSteamGuest(macky::X86HybridExecutor& exec, const SteamGu
 std::string CoverageDirName(const std::string& exe_sha256);
 std::string NativeModuleName(const std::string& exe_sha256);
 
+// "Application load error 6:0000065432" -> "6:0000065432" (the whole text when it has no code).
+std::string SteamErrorCode(const std::string& message);
+// Step 6 of the protection: Steam gave no ownership ticket for the game. The other steps are ours to support.
+bool SteamAccountLacksGame(const std::string& code);
+
 } // namespace sims2
