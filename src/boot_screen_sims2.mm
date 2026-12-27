@@ -241,15 +241,28 @@ void RenderSims2BootScreen(const macky::boot_screen::RenderTarget& target,
             CGContextStrokePath(ctx);
         }
 
-        DrawProgressBar(ctx, cs, CGRectMake(gx, block_top - bar_h, grid_w, bar_h), p, pulse, s);
+        // One pill per stage of the bar; a running stage without a count glows with the pulse.
+        const CGRect track = CGRectMake(gx, block_top - bar_h, grid_w, bar_h);
+        if (state.stages.empty()) DrawProgressBar(ctx, cs, track, p, pulse, s);
+        for (const auto& v : state.stages) {
+            const CGFloat x0 = gx + grid_w * v.start, w = std::max<CGFloat>(grid_w * (v.end - v.start) - (v.end < 1 ? 3.0 * s : 0), bar_h);
+            const CGRect r = CGRectMake(x0, track.origin.y, w, bar_h);
+            DrawProgressBar(ctx, cs, r, v.fill, pulse, s);
+            if (v.state != macky::progress::StageState::Active || v.counted) continue;
+            AddRoundedRect(ctx, r, bar_h * 0.5);
+            CGContextSetRGBFillColor(ctx, 0.80, 0.95, 0.68, state.reduce_motion ? macky::boot_screen::CalmFade(state.time_s) : 0.15 + 0.3 * pulse);
+            CGContextFillPath(ctx);
+        }
 
         // Status and detail stack under the grid, each ellipsized to the grid width so they
         // never overlap. Details are mostly paths: keep both ends ("/Users/…/The Sims 2").
         const CGFloat status_y = gy - 22.0 * s - status_size * 0.8;
         const CGFloat detail_y = status_y - 8.0 * s - detail_size;
-        DrawCenteredText(ctx, state.status, cx, status_y, grid_w, kCTLineTruncationEnd,
+        DrawCenteredText(ctx, macky::boot_screen::StatusLine(state), cx, status_y, grid_w, kCTLineTruncationEnd,
                          status_size, true, 1.0, 1.0, 1.0, 0.96);
         DrawCenteredText(ctx, state.detail, cx, detail_y, grid_w, kCTLineTruncationMiddle,
+                         detail_size, false, 0.72, 0.78, 0.95, 0.85);
+        DrawCenteredText(ctx, state.hint, cx, detail_y - 6.0 * s - detail_size, grid_w, kCTLineTruncationEnd,
                          detail_size, false, 0.72, 0.78, 0.95, 0.85);
 
         CGContextRelease(ctx);
