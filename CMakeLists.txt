@@ -124,6 +124,30 @@ add_custom_command(TARGET TheSims2 POST_BUILD
     COMMENT "Copying the launcher's helper into TheSims2.app/Contents/Helpers"
 )
 
+# The launcher (SwiftUI): what opens with the app. It starts the game, TheSims2, which stays next to it.
+find_program(MACKY_SWIFTC swiftc REQUIRED)
+set(SIMS2_LAUNCHER_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/../macky-core/launcher/LauncherHelper.swift"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../macky-core/launcher/LauncherLayout.swift"
+    "${CMAKE_CURRENT_SOURCE_DIR}/launcher/Skin.swift"
+    "${CMAKE_CURRENT_SOURCE_DIR}/launcher/Model.swift"
+    "${CMAKE_CURRENT_SOURCE_DIR}/launcher/Wizard.swift"
+    "${CMAKE_CURRENT_SOURCE_DIR}/launcher/Launcher.swift"
+    "${CMAKE_CURRENT_SOURCE_DIR}/launcher/Main.swift"
+)
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/TheSims2Launcher"
+    COMMAND ${MACKY_SWIFTC} -swift-version 6 -parse-as-library -O -target arm64-apple-macosx26.0
+            ${SIMS2_LAUNCHER_SOURCES} -o "${CMAKE_BINARY_DIR}/TheSims2Launcher"
+    DEPENDS ${SIMS2_LAUNCHER_SOURCES}
+    COMMENT "Compiling the launcher (Swift)"
+    VERBATIM
+)
+add_custom_target(sims2_launcher ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/TheSims2Launcher" "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/MacOS/"
+    DEPENDS "${CMAKE_BINARY_DIR}/TheSims2Launcher"
+)
+add_dependencies(sims2_launcher TheSims2)
+
 # Seed pipeline list (keys only: shader hashes and state, no game bytes): the first start of a new
 # user already arrives compiled. Imported from friends' zips with macky-core/tools/import_friend_data.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/data/pso_manifest.tsv")

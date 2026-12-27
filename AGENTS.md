@@ -76,6 +76,7 @@ git add data && git commit    # on a branch, then a PR; data/pso_manifest.tsv an
 MACKY_DEV_CONSOLE=1 build/TheSims2.app/Contents/MacOS/TheSims2 > /tmp/sims2_live.log 2>&1 &
 ```
 
+- **Launcher:** the app opens `TheSims2Launcher`, which installs the copy and starts the game. Flows, files and how to check it: [docs/launcher.md](docs/launcher.md).
 - **Full screen:** the green button or Ctrl+Cmd+F enters native full screen (Game Mode and `Direct`). At startup the first of these that is set wins: `MACKY_PANTALLA_COMPLETA=1|0`, `pantalla_completa=1|0` in `launch.cfg`, how the game was at its last normal exit (`pantalla_completa.cfg`), and otherwise a window. Details in `../macky-core/docs/modo-juego.md`.
 - **Metal HUD:** `MTL_HUD_ENABLED=1` shows it; in full screen the presentation line must say `Direct`, and the log prints `[present] pantalla completa: Direct (sin compositor)`.
 
