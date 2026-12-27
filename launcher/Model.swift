@@ -29,8 +29,8 @@ struct GameCopy: Equatable {
 struct Disk: Identifiable {
     let id: String, name: String, free: Int64, isInternal: Bool, isCard: Bool
     @MainActor var kind: String { L(isCard ? "sims2.launcher.disk_card" : isInternal ? "sims2.launcher.disk_internal" : "sims2.launcher.disk_external") }
-    /// Where the game goes on this disk. The Mac's own disk keeps it in the player's folder.
-    var folder: String { id == "/" ? NSHomeDirectory() + "/Games/The Sims 2" : id + "/The Sims 2" }
+    /// Where the game goes on this disk: the same place for every MackyGames game.
+    var place: GamePlace { GamePlace(disk: id, game: "The Sims 2") }
 
     /// The connection says it is an SD card; "removable" does not, because USB sticks are removable too.
     private static func isCard(_ u: URL) -> Bool {
@@ -140,7 +140,7 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
 
     func setFullscreen(_ on: Bool) { fullscreen = on; Task { await set("fullscreen", on ? "1" : "0") } }
     func setSurround(_ on: Bool) { surround = on; Task { await set("surround", on ? "1" : "0") } }
-    func setShare(_ on: Bool) { share = on; shareAsked = true; Task { await set("share", on ? "1" : "0") } }
+    func setShare(_ on: Bool) { share = on; shareAsked = true; Task { await set("share", on ? "1" : "0") }; if step == .share { step = .done } }
     func setLog(_ on: Bool) { keepsLog = on; if !on { report = nil }; Task { await set("log", on ? "1" : "0") } }
     func setLanguage(_ code: String) {
         languageChoice = code
@@ -345,7 +345,8 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
         if let own = room.first(where: { $0.id == "/" }), own.free > needed + 20_000_000_000 { chosenDisk = own.id }
         else { chosenDisk = room.max { $0.free < $1.free }?.id ?? "" }
     }
-    var destination: String? { ownFolder ?? disks.first { $0.id == chosenDisk }?.folder }
+    var destination: String? { ownFolder ?? place?.folder }
+    var place: GamePlace? { ownFolder == nil ? disks.first { $0.id == chosenDisk }?.place : nil }
     func goToPlace() { asksWhere = true; step = chosenDisk.isEmpty ? .noRoom : .place }
     func searchDisks() { prepareWhere(); goToPlace() }
 
@@ -365,6 +366,7 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
         step = .copying
         Task {
             root = destination
+            place?.prepare()
             let end = await work(["copy", original.root, destination, original.source])
             asksToCancel = false
             switch end {
@@ -437,7 +439,7 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
     func finishSetup(slower: Bool) async {
         withoutTools = slower
         await set("setup", "1")
-        step = .done
+        step = shareAsked ? .done : .share
     }
 
     /// The round button. `slower`: without waiting for the preparation.
@@ -448,6 +450,8 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
             await refresh()
             guard stage == .ready, let ours else { return }
             _ = await ask(["before_play"])
+            // Development only: what launch.cfg names (exe=, native_module=), over the copy the game finds by itself.
+            if ProcessInfo.processInfo.environment["SIMS2_DEV_RUN"] == "1" { return start([], root: nil) }
             var arguments = ["--exe", ours.exe]
             if slower || withoutTools {
                 arguments.append("--no-prepare")
@@ -463,11 +467,11 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
         }
     }
 
-    private func start(_ arguments: [String], root: String) {
+    private func start(_ arguments: [String], root: String?) {
         let game = Process()
         game.executableURL = Bundle.main.bundleURL.appending(path: "Contents/MacOS/TheSims2")
         game.arguments = arguments
-        game.environment = ProcessInfo.processInfo.environment.merging(["SIMS2_GAME_DIR": root]) { $1 }
+        game.environment = ProcessInfo.processInfo.environment.merging(root.map { ["SIMS2_GAME_DIR": $0] } ?? [:]) { $1 }.merging(gameWindow?.environment ?? [:]) { $1 }
         var output = FileHandle.nullDevice
         if keepsLog {
             try? FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -480,13 +484,15 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
         do { try game.run() } catch { self.error = "cannot_start"; stage = .failed; return }
         self.game = game
         stage = .playing
-        NSApp.windows.forEach { $0.orderOut(nil) }
+        gameWindow?.follow(game)
         NSApp.setActivationPolicy(.accessory)  // one icon in the Dock: the game's
     }
+    var gameWindow: GameWindow?
     private func gameEnded() async {
         crashed = game.map { $0.terminationReason == .uncaughtSignal || $0.terminationStatus != 0 } ?? false
         game = nil
         stage = .ready
+        gameWindow?.stop()
         NSApp.setActivationPolicy(.regular)
         NSApp.windows.first { $0.contentView is NSHostingView<Root> }?.makeKeyAndOrderFront(nil)
         NSApp.activate()

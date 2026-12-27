@@ -50,6 +50,7 @@ struct Root: View {
 @MainActor final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let window = makeWindow()
+        model.gameWindow = GameWindow(over: window)
         Task {
             await model.open()
             window.makeKeyAndOrderFront(nil)

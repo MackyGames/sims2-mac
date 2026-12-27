@@ -8,7 +8,8 @@ struct Launcher: View {
 
     private var button: (String, MainAction, () -> Void) {
         switch model.stage {
-        case .ready, .playing: (L("sims2.launcher.play"), .play, { model.play() })
+        case .ready: (L("sims2.launcher.play"), .play, { model.play() })
+        case .playing: (L("sims2.launcher.preparing_short"), .working(1), {})  // seen until the game's window is ready
         case .offline, .gone: (L("sims2.launcher.search_again"), .retry, { Task { await model.refresh() } })
         case .steamClosed: (L("sims2.launcher.open_steam"), .openStore, { model.openSteam() })
         case .preparing: (L("sims2.launcher.preparing_short"), .working(model.progress.fraction ?? 0), {})

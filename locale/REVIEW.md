@@ -43,7 +43,7 @@ What to watch closely: technical terms deliberately left in English (shaders, pi
 
 ## New keys: the launcher (2026-12-27)
 
-`sims2.launcher.*` (208 texts) in the 22 languages. English and Spanish follow the screens Esteban approved; the rest are by Claude, **all to review**. Check against the game's box and macOS in that language: the words for expansions and stuff packs, Apple's own terms (Hide, Quit, Minimize, Show in Finder), the localized name of Program Files, and that buttons are not cut off (`fr`, `de`, `nl`, `th` and `ja` have the longest ones). Polish, Russian, Finnish, Czech and Hungarian write counts as "label: {0}" to avoid plural forms.
+`sims2.launcher.*` (215 texts) in the 22 languages. English and Spanish follow the screens Esteban approved; the rest are by Claude, **all to review**. Check against the game's box and macOS in that language: the words for expansions and stuff packs, Apple's own terms (Hide, Quit, Minimize, Show in Finder), the localized name of Program Files, and that buttons are not cut off (`fr`, `de`, `nl`, `th` and `ja` have the longest ones). Polish, Russian, Finnish, Czech and Hungarian write counts as "label: {0}" to avoid plural forms.
 
 ## New keys: legal notice (2026-12-27)
 
