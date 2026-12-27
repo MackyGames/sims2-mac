@@ -250,7 +250,7 @@ struct Wizard: View {
                 ScrollView { diskList.padding(7) }.padding(-7)  // room for the ring of the keyboard
             }
             if step == .badFolder { PanelNote(skin: skin, text: L("sims2.launcher.bad_folder")) }
-            else if step == .place, model.ownFolder == nil { Text(L("sims2.launcher.new_folder", "The Sims 2")).font(skin.text(13)) }
+            else if step == .place, let place = model.place { Text(L("sims2.launcher.new_folder", place.home.replacingOccurrences(of: NSHomeDirectory(), with: "~").replacingOccurrences(of: "/Volumes/", with: ""))).font(skin.text(13)) }
         }
     }
 
