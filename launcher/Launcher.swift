@@ -134,6 +134,12 @@ struct Launcher: View {
 
     private var yourCopy: some View {
         let away = [.offline, .gone].contains(model.stage)
+        let uninstall = switch model.uninstalling {
+        case _ where away: "uninstall_away"
+        case .idle: "uninstall_detail"
+        case .running: "uninstall_running"
+        case .failed: "uninstall_failed"
+        }
         return PanelPage(skin: skin, title: L("sims2.launcher.your_copy"), subtitle: model.ours?.name ?? "") {
             PanelCard(skin: skin) {
                 PanelRow(skin: skin, title: L("sims2.launcher.files_row"), detail: model.root.replacingOccurrences(of: NSHomeDirectory(), with: "~")) {
@@ -144,8 +150,8 @@ struct Launcher: View {
                 PanelDivider(skin: skin)
                 PanelRow(skin: skin, title: L("sims2.launcher.saves_row"), detail: model.savesFolder.replacingOccurrences(of: NSHomeDirectory(), with: "~")) { Button(L("sims2.launcher.open_saves")) { model.openFolder(model.savesFolder) } }
                 PanelDivider(skin: skin)
-                PanelRow(skin: skin, title: L("sims2.launcher.uninstall"), detail: L(away ? "sims2.launcher.uninstall_away" : "sims2.launcher.uninstall_detail")) {
-                    Button(L("sims2.launcher.uninstall") + "…") { confirmsUninstall = true }.disabled(away || model.stage == .preparing)
+                PanelRow(skin: skin, title: L("sims2.launcher.uninstall"), detail: L("sims2.launcher.\(uninstall)")) {
+                    Button(L("sims2.launcher.uninstall") + "…") { confirmsUninstall = true }.disabled(away || model.stage == .preparing || model.uninstalling == .running)
                 }
             }
         }

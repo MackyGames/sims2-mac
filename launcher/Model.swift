@@ -224,7 +224,7 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
             default: break
             }
         }
-        found = copies
+        found = copies.filter { $0.source == "steam" } + copies.filter { $0.source != "steam" }  // the first one is the one offered
     }
 
     // MARK: Which copy
@@ -381,11 +381,13 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
     func cancelCopy() {
         if run != nil { erasesAfterStop = true; stopWork() } else { Task { asksToCancel = false; await erase(); original = nil; search() } }
     }
-    private func erase() async {
-        guard !root.isEmpty else { return }
-        _ = await ask(["remove", root])
+    /// false: some of it is still there, and we still know where.
+    @discardableResult private func erase() async -> Bool {
+        guard !root.isEmpty else { return true }
+        if case .failed(let code, _) = await ask(["remove", root]), code != "dest_missing" { return false }
         await set("root", "")
         ours = nil
+        return true
     }
 
     // MARK: Prepare and play
@@ -422,6 +424,7 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
 
     /// The round button. `slower`: without waiting for the preparation.
     func play(slower: Bool = false) {
+        guard uninstalling != .running else { return }
         page = .launcher; section = .home
         Task {
             await refresh()
@@ -490,9 +493,13 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
             if ok { await set("root", url.path); await refresh(); await loadArt() }
         }
     }
+    enum Uninstall { case idle, running, failed }
+    private(set) var uninstalling = Uninstall.idle
     func uninstall() {
+        uninstalling = .running
         Task {
-            await erase()
+            guard await erase() else { uninstalling = .failed; return }
+            uninstalling = .idle
             await set("setup", "0")
             original = nil
             page = .wizard
