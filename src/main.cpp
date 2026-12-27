@@ -391,7 +391,7 @@ int main(int argc, char** argv) {
         SDL_WINDOWPOS_CENTERED_DISPLAY(open_display),
         kWidth,
         kHeight,
-        SDL_WINDOW_METAL | SDL_WINDOW_ALLOW_HIGHDPI);
+        SDL_WINDOW_METAL | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_HIDDEN); // shown by HideUntilTakeOver
 
     if (!window) {
         std::cerr << "[TheSims2] SDL_CreateWindow failed: " << SDL_GetError() << "\n";
@@ -404,9 +404,7 @@ int main(int argc, char** argv) {
     // another shape). Starts there with pantalla_completa=1 / MACKY_PANTALLA_COMPLETA=1, or as it was at the
     // last normal exit. Not in test runs.
     macky::EnableNativeFullscreen(window);
-    if (!smoke_test && !run_full_hybrid && macky::StartInNativeFullscreenIfWanted(window, state_dir, fullscreen_cfg)) {
-        std::cout << "[TheSims2] starting in full screen\n";
-    }
+    macky::HideUntilTakeOver(window);
     macky::boot_screen::ApplyBundleDockIcon();
     // Typed text arrives as SDL_TEXTINPUT (the character the macOS layout/dead keys/IME composed) and
     // becomes WM_CHAR in cp1252; without this SDL sends no text events at all.
@@ -490,6 +488,11 @@ int main(int argc, char** argv) {
     macky::boot_screen::State ui_state;
     ui_state.status = macky::L("macky.loading.checking");
     draw_ui(ui_state);
+    // The launcher's window becomes the game's: same place, then its own size or full screen.
+    macky::TakeOverLauncherWindow(window);
+    if (!smoke_test && !run_full_hybrid && macky::StartInNativeFullscreenIfWanted(window, state_dir, fullscreen_cfg)) {
+        std::cout << "[TheSims2] starting in full screen\n";
+    }
 
     if (!game_root.empty()) {
         macky::Win32Vfs::Instance().SetGameRoot(game_root);
@@ -601,6 +604,7 @@ int main(int argc, char** argv) {
     }
 
     std::string hybrid_summary = macky::L("sims2.hybrid.no_exe");
+    bool ea_activation = false;     // stopped at EA's Activation.dll, which has no support yet: EA's servers were never reached
     bool hybrid_clean_exit = false; // the game quit by itself (ExitProcess from its own menu)
     if (!exe_path.empty()) {
         std::atomic<bool> hybrid_done{false};
@@ -630,6 +634,7 @@ int main(int argc, char** argv) {
             // The game paces Present at a fixed 60 Hz: budget against that, not the display refresh.
             so.frame_budget_ms = 1000.0 / 60.0;
             so.cache_url = cache_url;
+            so.ask_consent = false; // the launcher asks, on a screen of its own
             so.semilla_url = semilla_url;
             so.seed_public_key_hex = kSeedPublicKeyHex;
             macky::game::InstallX86Services(so, &active_exec);
@@ -729,6 +734,7 @@ int main(int argc, char** argv) {
                         hybrid_clean_exit = true;
                         hybrid_summary = macky::L("sims2.hybrid.ok", {hres.steps_executed});
                     } else {
+                        ea_activation = hres.error.find("Activation.dll") != std::string::npos;
                         hybrid_summary = macky::L(hres.decrypted_code_detected ? "sims2.hybrid.steps_decrypted" : "sims2.hybrid.steps",
                                                   {hres.steps_executed, hres.error});
                     }
@@ -952,6 +958,10 @@ int main(int argc, char** argv) {
     ui_state.status = macky::L("sims2.boot.ready", {shader_stats.translated_ok, hybrid_summary});
     const std::string audio_layout = speaker_cfg == macky::DSSPEAKER_7POINT1 ? "7.1" : (speaker_cfg == macky::DSSPEAKER_5POINT1 ? "5.1" : macky::L("sims2.audio.stereo"));
     ui_state.detail = macky::L("sims2.boot.ready_detail", {ram_mb, vram_mb, audio_layout});
+    if (ea_activation) { // said to the player; the technical line stays in the log
+        ui_state.status = macky::L("sims2.boot.ea_activation");
+        ui_state.detail = macky::L("sims2.boot.ea_activation_detail");
+    }
     plan->Cancel(); // the game never got to its first picture: the bar stays where it was
     ui_state.pulse = 0.0f;
     draw_ui(ui_state);
@@ -993,6 +1003,7 @@ int main(int argc, char** argv) {
     device->Release();
     d3d->Release();
     if (!smoke_test && !run_full_hybrid) macky::RememberFullscreen(window, state_dir); // next start: same state
+    macky::ReturnToLauncherWindow(window);
     SDL_DestroyWindow(window);
     SDL_EnableScreenSaver();
     SDL_Quit();
