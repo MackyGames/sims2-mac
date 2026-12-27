@@ -28,7 +28,7 @@ struct Launcher: View {
             case .home: home
             case .content: content
             case .copy: yourCopy
-            case .settings: settings
+            case .settings: if model.showsLegal { legal } else { settings }
             }
         }
         .buttonStyle(PanelButtonStyle(skin: skin))
@@ -182,7 +182,28 @@ struct Launcher: View {
                 }
                 ReportRow(skin: skin)
             }
-            Text(L("sims2.launcher.in_game")).font(skin.text(12))
+            HStack(spacing: 9) {
+                Text(L("sims2.launcher.in_game")).font(skin.text(12))
+                Spacer(minLength: 0)
+                Button(L("sims2.launcher.legal")) { model.showsLegal = true }
+            }
+        }
+    }
+
+    private var legal: some View {
+        PanelPage(skin: skin, title: L("sims2.launcher.legal"), subtitle: L("sims2.launcher.legal_affiliation")) {
+            PanelCard(skin: skin) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(L("sims2.launcher.legal_trademarks"))
+                    Text(L("sims2.launcher.legal_others"))
+                    if !bundledPackIcons.isEmpty { Text(L("sims2.launcher.legal_credits")) }
+                }
+                .font(skin.text(13)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack {
+                Spacer()
+                Button(L("sims2.launcher.back")) { model.showsLegal = false }.keyboardShortcut(.cancelAction)
+            }
         }
     }
     private func toggle(_ key: String, _ on: Bool, _ change: @escaping @MainActor @Sendable (Bool) -> Void) -> some View {

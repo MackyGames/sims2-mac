@@ -120,6 +120,11 @@ set_source_files_properties(tools/launcher_helper.mm PROPERTIES COMPILE_FLAGS "-
 target_link_libraries(sims2_launcher_helper PRIVATE sims2_data "-framework CoreGraphics" "-framework Foundation" "-framework ImageIO")
 add_dependencies(TheSims2 sims2_launcher_helper)
 
+# Pack icons bundled into the app (cmake/bundle_pack_art.cmake). In git by Esteban's decision (2026-12-27);
+# authors in CREDITS.md.
+set(SIMS2_PACK_ART_DIR "${CMAKE_CURRENT_SOURCE_DIR}/resources/pack-icons"
+    CACHE PATH "Folder with the pack icons (<pack id>.png) to put into TheSims2.app")
+
 # The launcher (SwiftUI): what opens with the app. It starts the game, TheSims2, which stays next to it.
 find_program(MACKY_SWIFTC swiftc REQUIRED)
 set(SIMS2_LAUNCHER_SOURCES
@@ -143,6 +148,8 @@ add_custom_target(sims2_launcher ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:sims2_launcher_helper>" "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers/"
     COMMAND codesign --force --sign - "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers/sims2_launcher_helper"
+    COMMAND ${CMAKE_COMMAND} "-DSRC=${SIMS2_PACK_ART_DIR}" "-DDST=$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Resources/packs"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bundle_pack_art.cmake"
     DEPENDS "${CMAKE_BINARY_DIR}/TheSims2Launcher"
 )
 add_dependencies(sims2_launcher TheSims2 sims2_launcher_helper)
