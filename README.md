@@ -23,8 +23,8 @@ Rules and findings in [AGENTS.md](AGENTS.md). CPU translation, Win32 and DirectX
 
 The code in this repository is released under the [MIT license](LICENSE), © Lovozeto - Esteban Loboguerrero.
 
-- *The Sims 2*, its files and its trademarks belong to their owners: they are not included here, and you need a legal copy to play.
+- *The Sims 2*, its files and its trademarks belong to their owners: the game is not included here (only the icon art listed below), and you need a legal copy to play.
 - *The Sims 2* and its expansion and stuff packs are trademarks of Electronic Arts Inc. Game names, logos, icons and art are the property of Electronic Arts Inc. MackyGames is not affiliated with, endorsed or sponsored by Electronic Arts Inc.
 - H&M and IKEA are trademarks of their respective owners.
-- Pack icons bundled into some builds (never in this repository) are EA's art: redraws by CRIMINAL ELEMENTS (SteamGridDB) and spiker90910, and the original set compiled by Nopke.
+- The pack icons in `resources/pack-icons/` are EA's art: redraws by CRIMINAL ELEMENTS (SteamGridDB) and spiker90910, and the original set compiled by Nopke.
 - MackyGames is a trademark of Lovozeto - Esteban Loboguerrero. The MIT license covers the code, not the name or the mark.

@@ -181,7 +181,7 @@ let allPacks: [Pack] = [
     .init(id: "EP9", name: "Mansion & Garden", stuff: true),
 ]
 
-/// Sharper icons put into the app when it was built (cmake/bundle_pack_art.cmake). Not every build has them.
+/// Sharper icons put into the app when it was built (cmake/bundle_pack_art.cmake, resources/pack-icons).
 @MainActor let bundledPackIcons: [String: NSImage] = Dictionary(uniqueKeysWithValues: allPacks.compactMap { pack in
     Bundle.main.url(forResource: pack.id, withExtension: "png", subdirectory: "packs")
         .flatMap { NSImage(contentsOf: $0) }.map { (pack.id, $0) }

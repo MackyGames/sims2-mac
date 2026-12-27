@@ -1,6 +1,5 @@
-# Pack icons for the launcher, into TheSims2.app/Contents/Resources/packs. The art is EA's (and fan redraws of
-# it), so it never enters git: it is read from SRC, a folder outside the repo, as <pack id>.png (EP1.png,
-# SP8.png). Without that folder the app is built without them and the launcher uses the copy's own icons.
+# Pack icons for the launcher, into TheSims2.app/Contents/Resources/packs, from SRC (resources/pack-icons)
+# as <pack id>.png (EP1.png, SP8.png). Without them the launcher uses the copy's own icons.
 # Usage: cmake -DSRC=<folder> -DDST=<Resources/packs> -P bundle_pack_art.cmake (runs on every build).
 file(REMOVE_RECURSE "${DST}")
 file(GLOB _icons "${SRC}/EP[0-9].png" "${SRC}/SP[0-9].png")

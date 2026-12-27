@@ -117,9 +117,10 @@ set_source_files_properties(tools/launcher_helper.mm PROPERTIES COMPILE_FLAGS "-
 target_link_libraries(sims2_launcher_helper PRIVATE sims2_data "-framework CoreGraphics" "-framework Foundation" "-framework ImageIO")
 add_dependencies(TheSims2 sims2_launcher_helper)
 
-# Pack icons bundled into the app (cmake/bundle_pack_art.cmake): from a folder outside the repo.
-set(SIMS2_PACK_ART_DIR "$ENV{HOME}/Library/Application Support/MackyGames/build-art/sims2/pack-icons"
-    CACHE PATH "Folder with the pack icons (<pack id>.png) to put into TheSims2.app; never in git")
+# Pack icons bundled into the app (cmake/bundle_pack_art.cmake). In git by Esteban's decision (2026-12-27);
+# authors in CREDITS.md.
+set(SIMS2_PACK_ART_DIR "${CMAKE_CURRENT_SOURCE_DIR}/resources/pack-icons"
+    CACHE PATH "Folder with the pack icons (<pack id>.png) to put into TheSims2.app")
 
 # The launcher (SwiftUI): what opens with the app. It starts the game, TheSims2, which stays next to it.
 find_program(MACKY_SWIFTC swiftc REQUIRED)

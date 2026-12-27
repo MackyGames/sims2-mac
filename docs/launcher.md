@@ -12,11 +12,11 @@
 
 ## Pack icons
 
-The copy only has 16 px pack icons, so the build puts sharper ones into `Contents/Resources/packs` (`cmake/bundle_pack_art.cmake`). They are EA's art: **they never enter git**, screenshots included.
+The copy only has 16 px pack icons, so the build puts sharper ones into `Contents/Resources/packs` (`cmake/bundle_pack_art.cmake`).
 
-- Folder: `~/Library/Application Support/MackyGames/build-art/sims2/pack-icons` (change it with `-DSIMS2_PACK_ART_DIR=<folder>`), one `<pack id>.png` per pack (`EP1.png` … `EP9.png`, `SP1.png` … `SP8.png`).
+- Files: `resources/pack-icons/<pack id>.png` (`EP1.png` … `EP9.png`, `SP1.png` … `SP8.png`); another folder with `-DSIMS2_PACK_ART_DIR=<folder>`. A build tree configured before they were in git keeps its old folder until that option is set again.
+- They are EA's art and fan redraws of it, in git by Esteban's decision (2026-12-27); authors in [CREDITS.md](../CREDITS.md). The other pictures of the game still never enter git.
 - Order: bundled icon, then the copy's own, then the green diamond.
-- Without the folder (CI, another Mac) the build succeeds without them. Releases are built on a Mac that has it.
 - The legal notice is in Settings > Legal notice.
 
 ## Which copies
