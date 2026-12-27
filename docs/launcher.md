@@ -4,11 +4,20 @@
 
 | File | What is there |
 |---|---|
-| `launcher/Skin.swift` | Colors, fonts and pictures. The pictures are the game's own, read from the copy at run time |
+| `launcher/Skin.swift` | Colors, fonts and pictures. The pictures are the game's own, read from the copy at run time, except the pack icons below |
 | `launcher/Model.swift` | What the launcher knows and does. Every flow is here |
 | `launcher/Wizard.swift`, `launcher/Launcher.swift` | The screens |
 | `tools/launcher_helper.mm` | `Contents/Helpers/sims2_launcher_helper`: finds, checks, copies, prepares and changes settings. Its commands are listed at the top of the file |
 | `src/launcher_data.cpp` | Packs of a copy, which folder is a copy, sound setting |
+
+## Pack icons
+
+The copy only has 16 px pack icons, so the build puts sharper ones into `Contents/Resources/packs` (`cmake/bundle_pack_art.cmake`).
+
+- Files: `resources/pack-icons/<pack id>.png` (`EP1.png` … `EP9.png`, `SP1.png` … `SP8.png`); another folder with `-DSIMS2_PACK_ART_DIR=<folder>`. A build tree configured before they were in git keeps its old folder until that option is set again.
+- They are EA's art and fan redraws of it, in git by Esteban's decision (2026-12-27); authors in [CREDITS.md](../CREDITS.md). The other pictures of the game still never enter git.
+- Order: bundled icon, then the copy's own, then the green diamond.
+- The legal notice is in Settings > Legal notice.
 
 ## Which copies
 
