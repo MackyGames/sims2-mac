@@ -64,9 +64,8 @@ target_link_libraries(TheSims2
 
 # App icon (Icon Composer, resources/AppIcon.icon): actool compiles it into Assets.car, which macOS 26+
 # shows as a native icon (a plain .icns gets boxed in a gray square there), plus AppIcon.icns for
-# older systems. Info.plist names both (CFBundleIconName / CFBundleIconFile). The artwork in
-# resources/AppIcon.icon/Assets/ comes from the user's copy of the game, so it stays out of git
-# (.gitignore); without it the app builds with the generic icon.
+# older systems. Info.plist names both (CFBundleIconName / CFBundleIconFile). The artwork is in
+# git by Esteban's decision (2026-12-27), so every clone builds with the icon; author in CREDITS.md.
 set(SIMS2_ICON_SRC "${CMAKE_CURRENT_SOURCE_DIR}/resources/AppIcon.icon")
 set(SIMS2_ICON_OUT "${CMAKE_CURRENT_BINARY_DIR}/appicon")
 if(EXISTS "${SIMS2_ICON_SRC}/Assets/plumbob.png")
