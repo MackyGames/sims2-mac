@@ -35,9 +35,11 @@ add_executable(TheSims2 MACOSX_BUNDLE
     src/main.cpp
     src/boot_style.mm
     src/boot_screen_sims2.mm
+    src/boot_art.mm
+    src/boot_screen_original.mm
 )
 
-set_source_files_properties(src/boot_style.mm src/boot_screen_sims2.mm PROPERTIES
+set_source_files_properties(src/boot_style.mm src/boot_screen_sims2.mm src/boot_art.mm src/boot_screen_original.mm PROPERTIES
     COMPILE_FLAGS "-fobjc-arc"
 )
 
@@ -197,9 +199,11 @@ add_executable(test_boot_screen_sims2
     tests/reference/ui_overlay_ref.mm
     src/boot_style.mm
     src/boot_screen_sims2.mm
+    src/boot_art.mm
+    src/boot_screen_original.mm
 )
 set_source_files_properties(tests/test_boot_screen_sims2.mm tests/reference/ui_overlay_ref.mm
-    src/boot_style.mm src/boot_screen_sims2.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    src/boot_style.mm src/boot_screen_sims2.mm src/boot_art.mm src/boot_screen_original.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 target_include_directories(test_boot_screen_sims2 PRIVATE tests/reference)
 target_link_libraries(test_boot_screen_sims2
     PRIVATE
@@ -213,6 +217,12 @@ target_link_libraries(test_boot_screen_sims2
 )
 target_compile_definitions(test_boot_screen_sims2 PRIVATE SIMS2_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME sims2_boot_screen COMMAND test_boot_screen_sims2)
+
+# The loading screen in a window with controls, without starting the game; also writes captures (docs/capturas).
+add_executable(sims2_loading_preview tools/loading_preview.cpp src/boot_style.mm src/boot_screen_sims2.mm
+    src/boot_art.mm src/boot_screen_original.mm)
+target_link_libraries(sims2_loading_preview PRIVATE sims2_data "-framework AppKit" "-framework CoreGraphics"
+    "-framework CoreText" "-framework Foundation" "-framework ImageIO")
 
 # Tests rely on assert(); keep it active even in Release (see macky-core/CMakeLists.txt).
 foreach(sims2_test test_shader_prep test_language test_delete_key test_steam_boot test_boot_screen_sims2)

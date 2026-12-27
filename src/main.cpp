@@ -9,6 +9,7 @@
 #include "macky/dsound.hpp"
 #include "macky/host_cursor.hpp"
 #include "macky/host_dialog.hpp"
+#include "macky/loading_overlay.hpp"
 #include "macky/locale.hpp"
 #include "macky/pe_loader.hpp"
 #include "macky/win32_keyboard.hpp"
@@ -34,6 +35,7 @@
 #include "macky/sdl_cursor.hpp"
 #include "macky/x86_game_host.hpp"
 #include "sims2/boot_style.hpp"
+#include "sims2/loading_jokes.hpp"
 
 #include <fcntl.h>
 #include <sys/resource.h>
@@ -448,28 +450,53 @@ int main(int argc, char** argv) {
         }
     }
 
-    auto boot_screen = std::make_unique<macky::BootScreenD3D9>(device, kPxWidth, kPxHeight, kPxScale, sims2::MakeBootStyle());
-    auto draw_ui = [&boot_screen](const macky::boot_screen::State& st) { boot_screen->Draw(st); };
+    const std::string game_root = DetectUserGameRoot();
+    std::string exe_path;
+    if (!exe_override.empty() && fs::exists(exe_override, ec)) {
+        exe_path = exe_override;
+    } else {
+        for (const auto& c : DetectExeCandidates()) {
+            if (fs::exists(c, ec)) {
+                exe_path = c;
+                break;
+            }
+        }
+    }
+
+    // The game's own loading screen, from the copy that is about to run (.../<pack>/TSBin/Sims2EP9.exe).
+    auto art = sims2::LoadBootArt(exe_path.empty() ? game_root : fs::path(exe_path).parent_path().parent_path().parent_path().string());
+    if (!art) art = sims2::LoadBootArt(game_root);
+    if (!art) std::cout << "[TheSims2] loading screen: no art in this copy, using our own drawing\n";
+    auto boot_screen = std::make_unique<macky::BootScreenD3D9>(device, kPxWidth, kPxHeight, kPxScale, sims2::MakeBootStyle(std::move(art)));
+    // One bar for the whole start (macky::progress).
+    // The defaults were measured on an M4 Pro and only size the first launch; a stage already done shows full.
+    const std::string loading_times = state_dir + "/loading.tsv";
+    const bool launched_before = fs::exists(loading_times, ec);
+    auto plan = std::make_unique<macky::progress::Plan>(std::vector<macky::progress::StageDef>{{"shaders", 0.3}, {"native", 43.0}, {"engine", 8.0}}, loading_times);
+    bool plan_known = !launched_before; // until we know what is already converted, a later launch does not claim that nothing is
+    const auto joke_seed = static_cast<uint64_t>(std::chrono::system_clock::now().time_since_epoch().count() / 1000003);
+    const auto screen_start = std::chrono::steady_clock::now();
+    const bool reduce_motion = macky::boot_screen::ReduceMotionEnabled();
+    auto draw_ui = [&](macky::boot_screen::State st) {
+        if (plan_known) macky::boot_screen::ApplySnapshot(plan->Take(), st);
+        st.time_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - screen_start).count();
+        st.reduce_motion = reduce_motion;
+        if (st.detail.empty()) st.detail = sims2::LoadingJoke(joke_seed, st.time_s); // the second line, unless there is something to say
+        boot_screen->Draw(st);
+        macky::boot_screen::DescribeLoading(window, st);
+    };
 
     // Step 1: Show initial screen immediately (Apple HIG loading-and-progress)
     macky::boot_screen::State ui_state;
-    ui_state.status = macky::L("sims2.boot.verifying");
-    ui_state.detail = macky::L("sims2.boot.saves", {docs_dir});
-    ui_state.progress = 0.04f;
+    ui_state.status = macky::L("macky.loading.checking");
     draw_ui(ui_state);
 
-    const std::string game_root = DetectUserGameRoot();
     if (!game_root.empty()) {
         macky::Win32Vfs::Instance().SetGameRoot(game_root);
     }
     const bool is_uc = !game_root.empty() && fs::exists(game_root + "/Fun with Pets/SP9", ec);
     macky::EnableHkcuPersistenceIn(state_dir); // the game's HKCU options survive; HKLM is seeded each run
     SeedSims2Registry(game_root, is_uc, sims2::RegistryFor(lang_code));
-
-    ui_state.status = macky::L("sims2.boot.finding_game");
-    ui_state.detail = game_root.empty() ? macky::L("sims2.boot.no_game_folder") : game_root;
-    ui_state.progress = 0.12f;
-    draw_ui(ui_state);
 
     macky::MEMORYSTATUS mem{};
     macky::GlobalMemoryStatus(&mem);
@@ -481,9 +508,45 @@ int main(int argc, char** argv) {
         dsound->GetSpeakerConfig(&speaker_cfg);
     }
 
+    // Which copy this exe is (sims2/sources.hpp, by SHA-256): coverage map and native module are per exe, and
+    // the Steam copy runs with its own data root and the Steam client bridge (sims2/steam_guest.hpp).
+    std::string exe_sha256;
+    bool steam_exe = false;
+    if (!exe_path.empty()) {
+        const auto info = macky::sources::InspectExe(exe_path);
+        exe_sha256 = info.ok ? info.sha256 : std::string();
+        const sims2::KnownExe* known = exe_sha256.empty() ? nullptr : sims2::FindKnownExe(exe_sha256);
+        steam_exe = known && known->kind == sims2::SourceKind::Steam;
+    }
+    const std::string coverage_dir = state_dir + "/" + sims2::CoverageDirName(exe_sha256);
+    if (coverage_cfg && !std::getenv("MACKY_COVERAGE")) ::setenv("MACKY_COVERAGE", coverage_dir.c_str(), 1);
+
+    // Module for this exe, built locally from the bundle's coverage (macky-core prepare_screen.hpp).
+    // An explicit --native-module / native_module= path wins and skips it.
+    macky::prepare::ScreenParams screen_params;
+    screen_params.game_id = "TheSims2";
+    screen_params.log_tag = "[TheSims2]";
+    screen_params.recomp_args = {"--lift-section", ".securom"}; // SecuROM's relocated functions in the rld-s2mg exe
+    screen_params.exe_path = exe_path;
+    screen_params.state_dir = state_dir;
+    screen_params.local_coverage_dir = coverage_dir;
+    screen_params.module_path = state_dir + "/" + sims2::NativeModuleName(exe_sha256);
+    if (steam_exe) screen_params.image_snapshot = macky::DecryptedSnapshotPath(state_dir, exe_sha256);
+    screen_params.draw = draw_ui;
+    screen_params.brief = true;
+    const bool prepare_module = !exe_path.empty() && native_module.empty() && !no_native_module && !no_prepare;
+    const bool build_module = prepare_module && macky::prepare::PrepareWillWait(screen_params);
+
+    // What is already converted shows full from the start.
+    const bool first_shaders = !fs::exists(macky::prep::D3D9MslDir(app_support_dir + "/shader_cache"), ec);
+    if (!first_shaders) plan->Skip("shaders");
+    if (!build_module) plan->Skip("native");
+    plan_known = true;
+    screen_params.plan = plan.get();
+
     // Step 2: Prepare shaders with live status
-    ui_state.status = macky::L("sims2.boot.shaders");
-    ui_state.progress = 0.20f;
+    plan->Begin("shaders");
+    ui_state.status = macky::L("macky.loading.graphics");
     draw_ui(ui_state);
 
     sims2::ShaderPrepStats shader_stats{};
@@ -504,75 +567,31 @@ int main(int argc, char** argv) {
                     if (done != total && now - last_draw < std::chrono::milliseconds(33)) return;
                     last_draw = now;
                     SDL_PumpEvents(); // keep macOS from flagging the window as unresponsive
-                    // Reading scripts (Sims 2) first, then macky::prep translates: its progress arrives only
-                    // when the step is slow enough to deserve the screen (macky::prep::ScreenRule).
+                    // Reading scripts (Sims 2) first, with no number of its own; then macky::prep translates: its
+                    // progress arrives only when the step is slow enough to deserve the screen (ScreenRule).
                     if (st.preparing) {
-                        ui_state.status = macky::L("sims2.boot.shaders_n", {done});
-                        ui_state.progress = 0.27f + 0.28f * (total ? static_cast<float>(done) / total : 1.0f);
-                    } else {
-                        ui_state.status = macky::L("sims2.boot.shaders_n", {st.translated_ok});
-                        ui_state.detail = macky::L("sims2.boot.shader_script", {done, total});
-                        ui_state.progress = 0.20f + 0.07f * (total ? static_cast<float>(done) / total : 1.0f);
+                        plan->Count(done, total);
+                        ui_state.count = macky::L("macky.loading.graphics_n", {done, total});
                     }
                     draw_ui(ui_state);
                 });
         }
     }
 
-    // Step 3: Load & probe Sims2EP9.exe via X86HybridExecutor
-    ui_state.status = macky::L("sims2.boot.loading_exe");
-    ui_state.progress = 0.58f;
-    draw_ui(ui_state);
-
-    std::string exe_path;
-    if (!exe_override.empty() && fs::exists(exe_override, ec)) {
-        exe_path = exe_override;
-    } else {
-        const std::vector<std::string> exe_candidates = DetectExeCandidates();
-        for (const auto& c : exe_candidates) {
-            if (fs::exists(c, ec)) {
-                exe_path = c;
-                break;
-            }
+    // Step 3: the exe
+    if (steam_exe) {
+        // Its own copy's data: <root>/EP9/TSBin/Sims2EP9.exe -> <root>, Legacy layout.
+        const std::string steam_root = fs::path(exe_path).parent_path().parent_path().parent_path().string();
+        if (steam_root != game_root) {
+            std::cout << "[TheSims2] Steam exe: data from its own copy " << steam_root << "\n";
+            macky::Win32Vfs::Instance().SetGameRoot(steam_root);
+            SeedSims2Registry(steam_root, false, sims2::RegistryFor(lang_code));
         }
     }
 
-    // Which copy this exe is (sims2/sources.hpp, by SHA-256): coverage map and native module are per exe, and
-    // the Steam copy runs with its own data root and the Steam client bridge (sims2/steam_guest.hpp).
-    std::string exe_sha256;
-    bool steam_exe = false;
-    if (!exe_path.empty()) {
-        const auto info = macky::sources::InspectExe(exe_path);
-        exe_sha256 = info.ok ? info.sha256 : std::string();
-        const sims2::KnownExe* known = exe_sha256.empty() ? nullptr : sims2::FindKnownExe(exe_sha256);
-        steam_exe = known && known->kind == sims2::SourceKind::Steam;
-        if (steam_exe) {
-            // Its own copy's data: <root>/EP9/TSBin/Sims2EP9.exe -> <root>, Legacy layout.
-            const std::string steam_root = fs::path(exe_path).parent_path().parent_path().parent_path().string();
-            if (steam_root != game_root) {
-                std::cout << "[TheSims2] Steam exe: data from its own copy " << steam_root << "\n";
-                macky::Win32Vfs::Instance().SetGameRoot(steam_root);
-                SeedSims2Registry(steam_root, false, sims2::RegistryFor(lang_code));
-            }
-        }
-    }
-    const std::string coverage_dir = state_dir + "/" + sims2::CoverageDirName(exe_sha256);
-    if (coverage_cfg && !std::getenv("MACKY_COVERAGE")) ::setenv("MACKY_COVERAGE", coverage_dir.c_str(), 1);
-
-    // "Preparing the game" (macky-core prepare_screen.hpp): module for this exe, built locally from the bundle's coverage.
-    // An explicit --native-module / native_module= path wins and skips it.
-    if (!exe_path.empty() && native_module.empty() && !no_native_module && !no_prepare) {
-        macky::prepare::ScreenParams pp;
-        pp.game_id = "TheSims2";
-        pp.log_tag = "[TheSims2]";
-        pp.recomp_args = {"--lift-section", ".securom"}; // SecuROM's relocated functions in the rld-s2mg exe
-        pp.exe_path = exe_path;
-        pp.state_dir = state_dir;
-        pp.local_coverage_dir = coverage_dir;
-        pp.module_path = state_dir + "/" + sims2::NativeModuleName(exe_sha256);
-        if (steam_exe) pp.image_snapshot = macky::DecryptedSnapshotPath(state_dir, exe_sha256);
-        pp.draw = draw_ui;
-        const macky::prepare::ScreenOutcome po = macky::prepare::RunPrepareScreen(pp);
+    // "Preparing the game": a first launch waits for its native module; later ones only check it here.
+    if (prepare_module) {
+        const macky::prepare::ScreenOutcome po = macky::prepare::RunPrepareScreen(screen_params);
         native_module = po.native_module;
         if (po.quit) {
             SDL_EnableScreenSaver();
@@ -617,13 +636,24 @@ int main(int argc, char** argv) {
         }
         // Help > "Language…": reopen the picker (the choice applies on the next launch).
         macky::locale::InstallMenu();
-        // Worker milestones shown on the loading screen: 0 read PE, 1 map + Win32 setup, 2 engine running.
-        std::atomic<int> boot_phase{0};
+        plan->Begin("engine");
+        ui_state.status = macky::L("macky.loading.starting");
+        ui_state.count.clear();
+        const uint64_t files_before = macky::Win32Vfs::FilesOpened();
+        // The game's first picture: from here on it has the window.
+        auto finish_loading = [&] {
+            if (plan->Take().finished) return;
+            plan->CountLikeLastRun(macky::Win32Vfs::FilesOpened() - files_before);
+            plan->Finish();
+            macky::boot_screen::StopDescribingLoading(window);
+            std::cout << "[TheSims2] loading:";
+            for (const auto& v : plan->Take().stages) std::cout << " " << v.id << " " << v.elapsed_s << " s (" << v.done << "/" << v.total << ")";
+            std::cout << " | files opened " << macky::Win32Vfs::FilesOpened() - files_before << std::endl;
+        };
 
         std::thread worker([&]() {
             macky::PeImage pe;
             if (pe.LoadFromFile(exe_path)) {
-                boot_phase.store(1, std::memory_order_release);
                 macky::X86HybridExecutor exec;
                 active_exec.store(&exec, std::memory_order_release);
                 // The old raw dump of a rewritten .text (code_cache/cache_0x<base>.bin) is not written for the
@@ -669,7 +699,6 @@ int main(int argc, char** argv) {
                 // 1.75 GB of guest address space (a Large Address Aware 32-bit process has 2+ GB);
                 // it stays below the import trampolines (0x7F000000) and the TEB.
                 if (exec.LoadPe(pe, 0x70000000u)) {
-                    boot_phase.store(2, std::memory_order_release);
                     if (steam_exe) {
                         sims2::SteamGuestSetup sg;
                         sg.state_dir = state_dir;
@@ -855,6 +884,7 @@ int main(int argc, char** argv) {
                 if (auto* ex = active_exec.load(std::memory_order_acquire)) {
                     // From the first drawn frame the game owns the layer: the host never presents there again.
                     presenter.Update(ex);
+                    if (presenter.GameOnScreen()) finish_loading();
                     if (skip_intro && next_skip < 3 && presenter.DrawnPresents() >= kSkipIntroAt[next_skip]) {
                         ex->PostHostWindowEvent(0x0100u, 0x20u, 0x00390001u); // WM_KEYDOWN VK_SPACE
                         ex->PostHostWindowEvent(0x0101u, 0x20u, 0xC0390001u); // WM_KEYUP VK_SPACE
@@ -892,6 +922,7 @@ int main(int argc, char** argv) {
             if (direct_present && presenter.GameOnScreen()) {
                 // Nothing to draw: the game presents on its own thread.
             } else if (game_tex) {
+                finish_loading();
                 // Back buffer is kPxWidth x kPxHeight pixels; keep the aspect ratio of the game's
                 // client area inside it and show only that area of the frame.
                 const GameContent gc = GameContentSize(game_tex_w, game_tex_h, kWidth, kHeight);
@@ -900,24 +931,10 @@ int main(int argc, char** argv) {
                 macky::PresentTexturedQuad(device, game_tex, vp.w / kPxWidth, vp.h / kPxHeight,
                                     static_cast<float>(gc.w) / game_tex_w, static_cast<float>(gc.h) / game_tex_h);
             } else {
-                // Live milestone while the worker runs; the engine phase pulses and counts seconds
-                // until the first Present arrives, so a long boot never looks frozen.
+                // Until the first Present: how many files the game has opened against its last launches.
                 const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - worker_start).count();
-                const int phase = boot_phase.load(std::memory_order_acquire);
                 ui_state.pulse = 0.5f + 0.5f * std::sin(t * 3.9f);
-                if (phase == 0) {
-                    ui_state.status = macky::L("sims2.boot.loading_exe");
-                    ui_state.detail = fs::path(exe_path).filename().string();
-                    ui_state.progress = 0.60f;
-                } else if (phase == 1) {
-                    ui_state.status = macky::L("sims2.boot.win32_env");
-                    ui_state.detail = macky::L("sims2.boot.mapping");
-                    ui_state.progress = 0.68f;
-                } else {
-                    ui_state.status = macky::L("sims2.boot.engine");
-                    ui_state.detail = macky::L("sims2.boot.first_frame", {static_cast<int>(t)});
-                    ui_state.progress = 0.74f + 0.24f * (1.0f - std::exp(-t / 45.0f));
-                }
+                plan->CountLikeLastRun(macky::Win32Vfs::FilesOpened() - files_before);
                 draw_ui(ui_state);
             }
             SDL_Delay(16);
@@ -935,7 +952,7 @@ int main(int argc, char** argv) {
     ui_state.status = macky::L("sims2.boot.ready", {shader_stats.translated_ok, hybrid_summary});
     const std::string audio_layout = speaker_cfg == macky::DSSPEAKER_7POINT1 ? "7.1" : (speaker_cfg == macky::DSSPEAKER_5POINT1 ? "5.1" : macky::L("sims2.audio.stereo"));
     ui_state.detail = macky::L("sims2.boot.ready_detail", {ram_mb, vram_mb, audio_layout});
-    ui_state.progress = 1.0f;
+    plan->Cancel(); // the game never got to its first picture: the bar stays where it was
     ui_state.pulse = 0.0f;
     draw_ui(ui_state);
 

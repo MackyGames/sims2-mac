@@ -47,13 +47,12 @@ void DrawPlumbob(const macky::boot_screen::LogoArea& area) {
 
 } // namespace
 
-macky::boot_screen::Style MakeBootStyle() {
+macky::boot_screen::Style MakeBootStyle(std::shared_ptr<const BootArt> art) {
     macky::boot_screen::Style style;
     style.title = "The Sims 2";
     style.subtitle = "MackyGames · Apple Silicon Metal";
     style.draw_logo = DrawPlumbob; // only used by the generic drawing; the hook below replaces it
-    // The Sims 2 draws its whole screen itself (boot_screen_sims2.mm), exactly as it always looked.
-    style.render = RenderSims2BootScreen;
+    style.render = art ? MakeOriginalBootRenderer(std::move(art)) : macky::boot_screen::ScreenRenderer(RenderSims2BootScreen);
 
     // Navy gradient with a periwinkle tile veil, a cream active tile and a pale green -> cyan bar.
     auto& p = style.palette;
