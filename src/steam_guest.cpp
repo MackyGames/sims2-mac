@@ -51,4 +51,13 @@ SteamGuestReport PrepareSteamGuest(macky::X86HybridExecutor& exec, const SteamGu
     return r;
 }
 
+std::string SteamErrorCode(const std::string& message) {
+    const size_t colon = message.rfind(':');
+    if (colon == std::string::npos) return message;
+    const size_t space = message.rfind(' ', colon);
+    return message.substr(space == std::string::npos ? 0 : space + 1);
+}
+
+bool SteamAccountLacksGame(const std::string& code) { return code.rfind("6:", 0) == 0; }
+
 } // namespace sims2

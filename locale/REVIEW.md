@@ -39,7 +39,11 @@ What to watch closely: technical terms deliberately left in English (shaders, pi
 
 ## New keys: jokes of the loading screen (2026-12-26)
 
-`sims2.joke.*` in the 22 languages. The first three are Esteban's; the rest and all the translations are by Claude, **all to review**: they have to be funny in the language, not literal, and use the words the game uses in it (the Grim Reaper, plumbob, Simlish).
+`sims2.joke.*` (40 texts) in the 22 languages. The first three are Esteban's; the rest and all the translations are by Claude, **all to review**: they have to be funny in the language, not literal, and use the words the game uses in it (the Grim Reaper, plumbob, Simlish).
+
+## New keys: the Steam copy on the loading screen (2026-12-27)
+
+`sims2.boot.steam_*` (4 texts) in the 22 languages, by Claude, **all to review**. The detail line has to fit under the logo; the code goes in `{0}`.
 
 ## New keys: the launcher (2026-12-27)
 

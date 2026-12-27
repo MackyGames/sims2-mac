@@ -6,6 +6,9 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <unistd.h>
+
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -97,6 +100,18 @@ int main() {
     std::ifstream in(root + "/locale/en.strings");
     const auto english = macky::locale::ParseStrings(std::string(std::istreambuf_iterator<char>(in), {}));
     for (const char* k : sims2::kLoadingJokes) CHECK(english.count(k) == 1);
+    // No joke comes back until all have been seen, also across launches.
+    const std::string place = (std::filesystem::temp_directory_path() / ("sims2_jokes_" + std::to_string(::getpid()))).string();
+    std::set<std::string> seen;
+    for (int launch = 0; launch < 4; ++launch) {
+        sims2::LoadingJokes jokes(place);
+        for (int i = 0; i < 10; ++i) {
+            CHECK(seen.insert(jokes.Key(i * sims2::kJokeSeconds)).second);
+            CHECK(!seen.insert(jokes.Key((i + .9) * sims2::kJokeSeconds)).second); // the same one while it is read
+        }
+    }
+    CHECK(seen.size() == sims2::kLoadingJokes.size());
+    std::filesystem::remove(place);
 
     std::puts("test_language OK");
     return 0;
