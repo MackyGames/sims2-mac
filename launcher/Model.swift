@@ -138,7 +138,7 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
 
     func setFullscreen(_ on: Bool) { fullscreen = on; Task { await set("fullscreen", on ? "1" : "0") } }
     func setSurround(_ on: Bool) { surround = on; Task { await set("surround", on ? "1" : "0") } }
-    func setShare(_ on: Bool) { share = on; shareAsked = true; Task { await set("share", on ? "1" : "0") } }
+    func setShare(_ on: Bool) { share = on; shareAsked = true; Task { await set("share", on ? "1" : "0") }; if step == .share { step = .done } }
     func setLog(_ on: Bool) { keepsLog = on; if !on { report = nil }; Task { await set("log", on ? "1" : "0") } }
     func setLanguage(_ code: String) {
         languageChoice = code
@@ -435,7 +435,7 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
     func finishSetup(slower: Bool) async {
         withoutTools = slower
         await set("setup", "1")
-        step = .done
+        step = shareAsked ? .done : .share
     }
 
     /// The round button. `slower`: without waiting for the preparation.
@@ -465,7 +465,7 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
         let game = Process()
         game.executableURL = Bundle.main.bundleURL.appending(path: "Contents/MacOS/TheSims2")
         game.arguments = arguments
-        game.environment = ProcessInfo.processInfo.environment.merging(["SIMS2_GAME_DIR": root]) { $1 }
+        game.environment = ProcessInfo.processInfo.environment.merging(["SIMS2_GAME_DIR": root]) { $1 }.merging(gameWindow?.environment ?? [:]) { $1 }
         var output = FileHandle.nullDevice
         if keepsLog {
             try? FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -478,13 +478,15 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
         do { try game.run() } catch { self.error = "cannot_start"; stage = .failed; return }
         self.game = game
         stage = .playing
-        NSApp.windows.forEach { $0.orderOut(nil) }
+        gameWindow?.follow(game)
         NSApp.setActivationPolicy(.accessory)  // one icon in the Dock: the game's
     }
+    var gameWindow: GameWindow?
     private func gameEnded() async {
         crashed = game.map { $0.terminationReason == .uncaughtSignal || $0.terminationStatus != 0 } ?? false
         game = nil
         stage = .ready
+        gameWindow?.stop()
         NSApp.setActivationPolicy(.regular)
         NSApp.windows.first { $0.contentView is NSHostingView<Root> }?.makeKeyAndOrderFront(nil)
         NSApp.activate()

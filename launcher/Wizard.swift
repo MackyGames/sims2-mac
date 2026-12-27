@@ -12,6 +12,7 @@ enum Step: String, CaseIterable {
     case copying, stopped, interrupted
     case mods
     case preparing, tools, toolsWaiting, failed, failedAgain
+    case share
     case done
     /// Where it falls in the five steps; 5 = all of them done. With one disk the player sees four (no "where").
     var shown: Int {
@@ -20,7 +21,7 @@ enum Step: String, CaseIterable {
         case .copying, .stopped, .interrupted: 2
         case .mods: 3
         case .preparing, .tools, .toolsWaiting, .failed, .failedAgain: 4
-        case .done: 5
+        case .share, .done: 5
         default: 0
         }
     }
@@ -141,6 +142,8 @@ struct Wizard: View {
         case .toolsWaiting: say("tools_waiting", back: mods, others: [slower], sim: "sim3", thought: "wrench.adjustable.fill")
         case .failed: say("failed", back: mods, others: [reportAction], next: retry, sim: "sim1", thought: "exclamationmark.triangle.fill")
         case .failedAgain: say("failed", back: mods, others: [reportAction, slower], next: retry, sim: "sim1", thought: "exclamationmark.triangle.fill")
+        // Its own moment, once everything is ready. Nothing is chosen beforehand and both answers look the same.
+        case .share: say("share", others: [act("sims2.launcher.share_no") { model.setShare(false) }, act("sims2.launcher.share_yes") { model.setShare(true) }])
         case .done:
             Screen(title: L("sims2.launcher.done_title"), subtitle: L(model.withoutTools ? "sims2.launcher.done_slow_text" : model.firstStartPrepares ? "sims2.launcher.done_first_text" : "sims2.launcher.done_text"),
                    next: act("sims2.launcher.play") { model.play() })
@@ -187,9 +190,8 @@ struct Wizard: View {
             SimsPicture(skin: skin, colored: model.progress.fraction ?? 0)
         case .toolsWaiting: busy(L("sims2.launcher.installing_tools")); thinking
         case .failed, .failedAgain: ReportRow(skin: skin); thinking
-        case .done:
-            if !model.shareAsked { consent }
-            SimsPicture(skin: skin)
+        case .share: sharing; SimsPicture(skin: skin)
+        case .done: SimsPicture(skin: skin)
         default: thinking
         }
     }
@@ -276,14 +278,16 @@ struct Wizard: View {
         thinking
     }
 
-    /// Nothing is chosen beforehand and both answers look the same.
-    private var consent: some View {
+    /// How sharing works, in the order it happens, so the player knows what a yes does.
+    private var sharing: some View {
         PanelCard(skin: skin) {
-            PanelRow(skin: skin, title: L("sims2.launcher.share_question"), detail: L("sims2.launcher.share_detail")) {
-                HStack(spacing: 8) {
-                    Button { model.setShare(false) } label: { Text(L("sims2.launcher.share_no")).frame(minWidth: 92) }
-                    Button { model.setShare(true) } label: { Text(L("sims2.launcher.share_yes")).frame(minWidth: 92) }
+            ForEach(Array(["cpu", "arrow.up.circle.fill", "person.3.fill"].enumerated()), id: \.offset) { i, icon in
+                if i > 0 { PanelDivider(skin: skin) }
+                HStack(spacing: 13) {
+                    symbol(icon).frame(width: 42).accessibilityHidden(true)
+                    PanelRow(skin: skin, title: L("sims2.launcher.share_how\(i + 1)_title"), detail: L("sims2.launcher.share_how\(i + 1)_text")) { EmptyView() }
                 }
+                .accessibilityElement(children: .combine)
             }
         }
     }

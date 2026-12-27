@@ -21,6 +21,12 @@
 
 The development exe is recognized and refused (`NotForPlayers`): it is not a source for players.
 
+With an EA App copy the game stops at `Activation.dll` and says that we cannot activate it yet. It never reaches EA's servers, so the message does not blame them.
+
+## Sharing the build cache
+
+Asked once, at the end of the first run (`Step.share`), on a screen that explains how it works. The game itself never asks. It can be changed in Settings.
+
 ## What it writes
 
 - `~/Library/Application Support/MackyGames/TheSims2/launcher.cfg`: where the game is (our copy, or Steam's folder), whether the setup ended, surround and the failure log.

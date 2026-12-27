@@ -106,6 +106,9 @@ add_custom_command(TARGET TheSims2 POST_BUILD
 
 # Text tables of the app (locale/<code>.strings) and macky-core's, into Resources/locale.
 macky_bundle_locale(TheSims2 GAME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/locale")
+# It copies them after a link: relink when a text changes, or the app keeps the old one.
+file(GLOB SIMS2_LOCALE_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/locale/*.strings")
+set_property(TARGET TheSims2 APPEND PROPERTY LINK_DEPENDS ${SIMS2_LOCALE_FILES})
 
 # "Preparing the game": macky_recomp into Contents/Helpers (signed) and the coverage maps (addresses and
 # edges per exe SHA-256, no game bytes) into Resources/coverage. The .dylib is never packaged.
