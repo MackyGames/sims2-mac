@@ -157,14 +157,17 @@ Viewport FitViewport(float win_w, float win_h, float game_w, float game_h) {
 // area) cover only the top-left (w-10) x (h-10), and the right and bottom 10 px keep the clear
 // colour (0x404080). A real fullscreen D3D9 device resizes its window to the back buffer; until
 // macky-core does, the host shows (and maps the mouse to) just that client area.
+// The Steam build (Legacy Collection) has no such margin: it runs windowed, sizes the window to the whole
+// desktop (MoveWindow at 0xa0155b1f) and asks for a back buffer of the window's client area (0x0).
+constexpr uint32_t kWorkAreaMargin = 10u;
+
 struct GameContent {
     uint32_t w, h;
 };
 
-GameContent GameContentSize(uint32_t frame_w, uint32_t frame_h, uint32_t desktop_w, uint32_t desktop_h) {
-    constexpr uint32_t kWorkAreaMargin = 10u;
-    const auto client = [](uint32_t frame, uint32_t desktop) {
-        return (frame >= desktop && desktop > kWorkAreaMargin) ? std::min(frame, desktop - kWorkAreaMargin) : frame;
+GameContent GameContentSize(uint32_t frame_w, uint32_t frame_h, uint32_t desktop_w, uint32_t desktop_h, uint32_t margin) {
+    const auto client = [margin](uint32_t frame, uint32_t desktop) {
+        return (frame >= desktop && desktop > margin) ? std::min(frame, desktop - margin) : frame;
     };
     return {client(frame_w, desktop_w), client(frame_h, desktop_h)};
 }
@@ -334,8 +337,12 @@ int main(int argc, char** argv) {
     if (no_native_module) native_module.clear();
     if (exe_override.empty() || native_module.empty()) {
         const macky::game::LaunchConfig cfg = macky::game::ReadLaunchConfig(state_dir + "/launch.cfg", home);
+        // native_module= belongs to the exe of the same file: another copy (--exe) prepares its own.
+        std::error_code cfg_ec;
+        const bool cfg_exe = exe_override.empty() || cfg.exe.empty() || exe_override == cfg.exe ||
+                             fs::equivalent(exe_override, cfg.exe, cfg_ec);
         if (exe_override.empty()) exe_override = cfg.exe;
-        if (native_module.empty() && !no_native_module) native_module = cfg.native_module;
+        if (native_module.empty() && !no_native_module && cfg_exe) native_module = cfg.native_module;
         dev_console_cfg = cfg.dev_console;
         fullscreen_cfg = cfg.pantalla_completa;
         if (!cfg.cache_url.empty()) cache_url = cfg.cache_url;
@@ -448,7 +455,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    const std::string game_root = DetectUserGameRoot();
+    std::string game_root = DetectUserGameRoot(); // the Steam exe switches to its own copy below
     std::string exe_path;
     if (!exe_override.empty() && fs::exists(exe_override, ec)) {
         exe_path = exe_override;
@@ -481,8 +488,9 @@ int main(int argc, char** argv) {
     // The defaults were measured on an M4 Pro and only size the first launch; a stage already done shows full.
     const std::string loading_times = state_dir + "/loading.tsv";
     const bool launched_before = fs::exists(loading_times, ec);
+    const uint32_t work_area_margin = steam_exe ? 0u : kWorkAreaMargin; // GameContentSize
     auto plan = std::make_unique<macky::progress::Plan>(steam_exe
-        ? std::vector<macky::progress::StageDef>{{"shaders", 0.3}, {"native", 43.0}, {"steam", 100.0}, {"engine", 8.0}}
+        ? std::vector<macky::progress::StageDef>{{"shaders", 0.3}, {"native", 150.0}, {"steam", 5.0}, {"engine", 3.0}}
         : std::vector<macky::progress::StageDef>{{"shaders", 0.3}, {"native", 43.0}, {"engine", 8.0}}, loading_times);
     bool plan_known = !launched_before; // until we know what is already converted, a later launch does not claim that nothing is
     sims2::LoadingJokes jokes(state_dir + "/jokes.txt");
@@ -550,6 +558,18 @@ int main(int argc, char** argv) {
     plan_known = true;
     screen_params.plan = plan.get();
 
+    // The exe's own data root, before anything is prepared from it.
+    if (steam_exe) {
+        // Its own copy's data: <root>/EP9/TSBin/Sims2EP9.exe -> <root>, Legacy layout.
+        const std::string steam_root = fs::path(exe_path).parent_path().parent_path().parent_path().string();
+        if (steam_root != game_root) {
+            std::cout << "[TheSims2] Steam exe: data from its own copy " << steam_root << "\n";
+            macky::Win32Vfs::Instance().SetGameRoot(steam_root);
+            SeedSims2Registry(steam_root, false, sims2::RegistryFor(lang_code));
+            game_root = steam_root;
+        }
+    }
+
     // Step 2: Prepare shaders with live status
     plan->Begin("shaders");
     ui_state.status = macky::L("macky.loading.graphics");
@@ -581,17 +601,6 @@ int main(int argc, char** argv) {
                     }
                     draw_ui(ui_state);
                 });
-        }
-    }
-
-    // Step 3: the exe
-    if (steam_exe) {
-        // Its own copy's data: <root>/EP9/TSBin/Sims2EP9.exe -> <root>, Legacy layout.
-        const std::string steam_root = fs::path(exe_path).parent_path().parent_path().parent_path().string();
-        if (steam_root != game_root) {
-            std::cout << "[TheSims2] Steam exe: data from its own copy " << steam_root << "\n";
-            macky::Win32Vfs::Instance().SetGameRoot(steam_root);
-            SeedSims2Registry(steam_root, false, sims2::RegistryFor(lang_code));
         }
     }
 
@@ -710,7 +719,7 @@ int main(int argc, char** argv) {
                 if (presenter.Attach(exec)) {
                     // Crop the engine's 10 px work-area margin (right and bottom, clear colour 0x404080, see
                     // GameContentSize / 0x696235) so the client area fills the window.
-                    const GameContent gc = GameContentSize(kWidth, kHeight, kWidth, kHeight);
+                    const GameContent gc = GameContentSize(kWidth, kHeight, kWidth, kHeight, work_area_margin);
                     exec.SetPresentSourceRect(0, 0, static_cast<int32_t>(gc.w), static_cast<int32_t>(gc.h));
                 } else {
                     exec.SetPresentFrameCallback([&](uint32_t w, uint32_t h, const uint32_t* bgra) {
@@ -734,6 +743,9 @@ int main(int argc, char** argv) {
                         sims2::SteamGuestSetup sg;
                         sg.state_dir = state_dir;
                         sg.exe_sha256 = exe_sha256;
+                        const char* helper = std::getenv("MACKY_RECOMP"); // development: outside the bundle
+                        const std::string contents = macky::prepare::BundleContentsDir();
+                        sg.recomp_helper = helper && *helper ? helper : contents.empty() ? "" : contents + "/Helpers/macky_recomp";
                         std::cout << "[TheSims2] Steam: " << sims2::PrepareSteamGuest(exec, sg).note << "\n";
                     }
                     // Interactive play has no step limit: the app only closes when the game exits
@@ -847,7 +859,7 @@ int main(int argc, char** argv) {
                 fw = presenter.FrameWidth() ? presenter.FrameWidth() : kWidth; // before the first Present the game's desktop is the window
                 fh = presenter.FrameHeight() ? presenter.FrameHeight() : kHeight;
             }
-            const GameContent gc = GameContentSize(fw, fh, kWidth, kHeight);
+            const GameContent gc = GameContentSize(fw, fh, kWidth, kHeight, work_area_margin);
             const uint32_t gw = gc.w;
             const uint32_t gh = gc.h;
             // SDL reports window points (kWidth x kHeight logical, not Retina pixels); map them through the
@@ -957,7 +969,7 @@ int main(int argc, char** argv) {
                 finish_loading();
                 // Back buffer is kPxWidth x kPxHeight pixels; keep the aspect ratio of the game's
                 // client area inside it and show only that area of the frame.
-                const GameContent gc = GameContentSize(game_tex_w, game_tex_h, kWidth, kHeight);
+                const GameContent gc = GameContentSize(game_tex_w, game_tex_h, kWidth, kHeight, work_area_margin);
                 const Viewport vp = GameViewport(static_cast<float>(kPxWidth), static_cast<float>(kPxHeight), gc,
                                                  game_tex_w, game_tex_h);
                 macky::PresentTexturedQuad(device, game_tex, vp.w / kPxWidth, vp.h / kPxHeight,
