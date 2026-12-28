@@ -70,7 +70,7 @@ Measured headless and **without the real client** (`test_steam_boot`, Release, ~
 4. **License** (the only thing that decides): `SteamClient014` `CreateSteamPipe` → `ConnectToGlobalUser` → `GetISteamUtils("SteamUtils007")` → `GetConnectedUniverse`, `GetAppID` → `GetISteamUser("SteamUser017")` → `GetISteamGenericInterface("STEAMAPPTICKET_INTERFACE_VERSION001")` → **`GetAppOwnershipTicketData(3314070, …)`**: the ownership ticket signed by Valve, which the DRM itself verifies. With the simulated client (signed in, **without** the app) there is no ticket: `Application load error 6:0000065432` and exit `0x36`. With Steam closed: `steam://run/3314070//` and exit, as on Windows.
 5. On failure, the stub opens `Local\SteamStart_SharedMemLock` / `Local\SteamStart_SharedMemFile` (so Steam shows the error) and then the `MessageBox`. No `STEAM_DIPC_*` was seen: the `steam_helper` handshake is not needed so far.
 
-**How far it gets today:** up to the ownership ticket. What comes next (the DRM verifies the ticket, decrypts `.text`, jumps to the OEP; the game's `steam_api.dll` does its `SteamAPI_Init` with `SteamClient021`/`SteamUser023`/`SteamUtils010`/`STEAMAPPS_INTERFACE_VERSION008` against the same module) can only be seen with the user's Steam open: see "Validation run".
+**How far it gets today:** the start of the neighborhood chooser, see "Validation run". After the DRM decrypts `.text` and jumps to the OEP, the game's `steam_api.dll` does its `SteamAPI_Init` with `SteamClient021`/`SteamUser023`/`SteamUtils010`/`STEAMAPPS_INTERFACE_VERSION008` against the same module.
 
 **What was implemented** (macky-core `steam-cliente`):
 
@@ -84,11 +84,19 @@ Measured headless and **without the real client** (`test_steam_boot`, Release, ~
 **Pending / risks:**
 
 1. **Valve's `steamclient.dll` on the user's Mac.** Steam for Mac does not ship it. Today we look for it in bottles (CrossOver, Whisky, Sikarugir, `~/.wine`, `/Volumes/*/Bottles`). Without it the DRM stops at `3:0000065434`. Options for Esteban: (a) ask the user for a Windows Steam in a bottle (what is already here); (b) have our app download the Windows client package from Valve's CDN with the user's Steam. I would choose (a) for the first version and study (b) separately: (b) means downloading Valve binaries on our own and we need to read their terms first.
-2. **Startup cost:** the DRM is fully interpreted on every launch (~3,640 M steps with the `steamclient.dll` verification, ~70 s in Release). It is protection code: it is not lifted.
+2. **The DRM's own module runs translated** (Esteban's decision, 2026-12-27; before, protection code was never lifted). `steamdrmp.dll` refuses the game with `S:0000065432` when its checks take more than 10 s, and the interpreter needed over 26 s for the decryption alone. The first launch translates the module from memory with the bundled `macky_recomp` (about 2.4 s) into `<state>/decrypted/mem-<hash>-<ABI>.dylib` (this user only, never in the repo, the bundle or the shared cache); later launches reuse it if the hash of the live code matches. It is the same code doing the same checks against Steam on every launch: nothing is skipped, patched or simulated. It needs the Command Line Tools; without them the DRM is interpreted and refuses the game.
 3. Callbacks and `GetAPICallResult` copy the structs as they are (macOS pack 4 vs Windows pack 8): the conversion table by (id, size) from `steam-referentes.md` §0.3 is still missing.
 4. Methods the game asks for that are not in the tables: the run stops with their name; they are added with evidence from the disassembly.
 
-### Validation run with the user's Steam (not done)
+### Validation run with the user's Steam (done, 2026-12-27)
+
+In the app, with the user's own Steam copy and an isolated home (`HOME` and `CFFIXED_USER_HOME`), M4 Pro:
+
+- **License:** ownership ticket of 178 bytes, no `Application load error`, `.text decrypted by the protection in this run` and the snapshot saved.
+- **Second launch, nothing passed by hand:** `prepare: reason=no-module build=yes`, the whole program translated in 152 s, `deferred native module on: 112225 functions (live .text matches its snapshot)`, first picture 4.9 s after that (57 s interpreted), 460 frames, EA logo video and loading screen whole at 1604x1008, the neighborhood chooser fading in behind the logo at the last picture, clean exit. All draws on the GPU, no fallback, no pipeline compiled while playing.
+- **Not covered:** using the neighborhood chooser, playing a neighborhood or a lot, saves and sound of this copy.
+- **Known gap:** the first launch has no snapshot yet, so it runs on the interpreter (under one frame per second at times); the translation happens at the second one.
+- **Pipelines:** the list and the archives are shared by all versions of the game. A line is the draw state plus the hash of each shader's bytecode, and the archive key adds the hash of the translated shader, so a different shader is a different entry: nothing to separate by version.
 
 Requirements: Steam for Mac open, signed in to the account that owns *The Sims 2 Legacy Collection*; `TheSims2.app` from the `steam-cliente` branch built and signed; the Windows Steam in the bottle intact (that is where `steamclient.dll` comes from).
 
@@ -106,7 +114,7 @@ What to look for in `/tmp/sims2_steam.log`, in order:
 3. `[steamclient] STEAMAPPTICKET_INTERFACE_VERSION001#0 GetAppOwnershipTicketData -> 3314070 -> N bytes` with N > 0. With 0: the account does not own the app or the Mac client does not provide that interface (`… -> STEAMAPPTICKET_INTERFACE_VERSION001 NULL`).
 4. No `Steam Error: Application load error`; then `[x86] .text decrypted by the protection in this run: snapshot for the lifter at …/decrypted/24041f83….snap (this Mac only)`: the DRM accepted the license and the game runs.
 5. Next expected boundary: the `SteamAPI_Init` of the game's `steam_api.dll` (`CreateInterface(SteamClient021)`, `Steam_IsKnownInterface`, interfaces through `GetISteamGenericInterface`). If it stops with `has no translation yet`, that name is the next method to translate.
-6. On close: the next launch builds `sims2_native-24041f834e979cc0.dylib` from the snapshot and activates it only when the DRM decrypts `.text` again (`[x86] deferred native module on: …`).
+6. The next launch builds `sims2_native-24041f834e979cc0.dylib` from the snapshot and activates it only when the DRM decrypts `.text` again (`[x86] deferred native module on: …`).
 
 To repeat without waiting for the AOT: `--no-prepare`. To see every DRM import: `MACKY_TRACE_IMPORTS_FROM=1709000000`.
 

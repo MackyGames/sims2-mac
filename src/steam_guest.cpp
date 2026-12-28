@@ -4,6 +4,7 @@
 
 #include "macky/game_launch.hpp"
 #include "macky/image_snapshot.hpp"
+#include "macky/prepare.hpp"
 #include "macky/steam_bridge/steamclient_x86.hpp"
 #include "macky/x86_hybrid.hpp"
 
@@ -44,6 +45,14 @@ SteamGuestReport PrepareSteamGuest(macky::X86HybridExecutor& exec, const SteamGu
     if (!setup.state_dir.empty() && !setup.exe_sha256.empty()) {
         r.snapshot = macky::DecryptedSnapshotPath(setup.state_dir, setup.exe_sha256);
         exec.SetDecryptedImageSnapshot(r.snapshot);
+    }
+    if (!setup.state_dir.empty() && !setup.recomp_helper.empty()) {
+        macky::prepare::MemoryModuleBuild build;
+        build.state_dir = setup.state_dir;
+        build.helper_path = setup.recomp_helper;
+        exec.SetMemoryModuleTranslator([build](const std::vector<uint8_t>& pe_file, uint32_t code_hash) {
+            return macky::prepare::TranslateMemoryModule(build, pe_file, code_hash);
+        });
     }
     r.note = std::string("steam_api.dll ") + (r.steam_api_loaded ? "loaded" : "NOT loaded (" + err + ")") +
              " | Valve's steamclient.dll: " + (r.steamclient_dll.empty() ? "none on this Mac (the DRM requires it)" : r.steamclient_dll) +
