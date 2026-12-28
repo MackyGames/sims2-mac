@@ -92,14 +92,13 @@ int main() {
     const V missing = macky::locale::MissingUsedKeys(root + "/src", root + "/locale", "sims2", &used);
     for (const auto& k : missing) std::fprintf(stderr, "key used in the code but missing in en.strings: %s\n", k.c_str());
     CHECK(missing.empty() && used >= 7);  // the loading screen's own texts moved to macky-core
-    // The launcher asks for its texts in Swift, with the same L("...").
-    const V launcher = macky::locale::MissingUsedKeys(root + "/launcher", root + "/locale", "sims2", &used);
-    for (const auto& k : launcher) std::fprintf(stderr, "key used in the launcher but missing in en.strings: %s\n", k.c_str());
-    CHECK(launcher.empty() && used >= 100);
     // The jokes are in a list, so the scan above does not see them. Tables have the same keys, checked before.
     std::ifstream in(root + "/locale/en.strings");
     const auto english = macky::locale::ParseStrings(std::string(std::istreambuf_iterator<char>(in), {}));
     for (const char* k : sims2::kLoadingJokes) CHECK(english.count(k) == 1);
+    // The launcher's texts are macky-core's; these are the ones only this game can say (launcher/Main.swift).
+    for (const char* k : {"name", "pc_detail", "packs", "expansions", "stuff", "pack_count", "see_packs", "mods_row_detail", "mods_row_later", "legal_trademarks", "legal_others", "legal_credits"})
+        CHECK(english.count(std::string("sims2.launcher.") + k) == 1);
     // No joke comes back until all have been seen, also across launches.
     const std::string place = (std::filesystem::temp_directory_path() / ("sims2_jokes_" + std::to_string(::getpid()))).string();
     std::set<std::string> seen;
