@@ -5,8 +5,7 @@
 | File | What is there |
 |---|---|
 | `launcher/Skin.swift` | Colors, fonts and pictures. The pictures are the game's own, read from the copy at run time, except the pack icons below |
-| `launcher/Model.swift` | What the launcher knows and does. Every flow is here |
-| `launcher/Wizard.swift`, `launcher/Launcher.swift` | The screens |
+| `launcher/Main.swift` | What this game declares: sources of the copy, packs, mods, settings. The screens, the first run and the shared texts are macky-core's |
 | `tools/launcher_helper.mm` | `Contents/Helpers/sims2_launcher_helper`: finds, checks, copies, prepares and changes settings. `steps` and `prepare` are the list of steps of [macky-core](../../macky-core/docs/launcher.md#the-list-of-steps) (copy, tools, translate), so MackyStore prepares the game the same way. Its commands are listed at the top of the file |
 | `src/launcher_data.cpp` | Packs of a copy, which folder is a copy, sound setting |
 
@@ -34,7 +33,7 @@ With an EA App copy the game stops at `Activation.dll` and says that we cannot a
 
 ## Sharing the build cache
 
-Asked once, at the end of the first run (`Step.share`), on a screen that explains how it works. The game itself never asks. It can be changed in Settings.
+Asked once, at the end of the first run (`WizardStep.share`), on a screen that explains how it works. The game itself never asks. It can be changed in Settings.
 
 ## What it writes
 

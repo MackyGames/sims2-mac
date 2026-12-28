@@ -1,6 +1,7 @@
 #include "sims2/launcher_data.hpp"
 
 #include "macky/game_launch.hpp"
+#include "macky/launcher_helper.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -35,16 +36,6 @@ bool FindString(const std::string& xml, const std::string& key, size_t* begin, s
     *begin = close + 1;
     *end = xml.find("</AnyString>", close);
     return *end != std::string::npos;
-}
-
-std::map<std::string, std::string> LauncherCfg(const std::string& state_dir) {
-    std::map<std::string, std::string> out;
-    std::ifstream in(state_dir + "/launcher.cfg");
-    for (std::string line; std::getline(in, line);) {
-        const size_t eq = line.find('=');
-        if (!line.empty() && line[0] != '#' && eq != std::string::npos) out[line.substr(0, eq)] = line.substr(eq + 1);
-    }
-    return out;
 }
 
 bool LooksLikeRoot(const std::string& p, bool uc) {
@@ -165,11 +156,11 @@ std::string WithSoundOutputMode(const std::string& xml, const std::string& mode)
 
 bool Surround(const std::string& user_props, const std::string& state_dir) {
     const std::string mode = SoundOutputMode(ReadText(user_props));
-    return mode.empty() ? LauncherValue(state_dir, "surround") != "0" : mode != "stereo";
+    return mode.empty() ? macky::helper::Value(state_dir, "surround") != "0" : mode != "stereo";
 }
 
 bool SetSurround(const std::string& user_props, const std::string& state_dir, bool on) {
-    if (!SetLauncherValue(state_dir, "surround", on ? "1" : "0")) return false;
+    if (!macky::helper::SetValue(state_dir, "surround", on ? "1" : "0")) return false;
     const std::string xml = ReadText(user_props);
     if (xml.empty()) return true;  // ApplySurroundDefault writes the choice before the first game
     if (Surround(user_props, state_dir) == on && !SoundOutputMode(xml).empty()) return true;
@@ -191,22 +182,6 @@ bool ApplySurroundDefault(const std::string& user_props, const std::string& stat
     }
     const std::string updated = WithSoundOutputMode(xml, Surround(user_props, state_dir) ? "5.1" : "stereo");
     return !updated.empty() && macky::game::WriteFileAtomic(user_props, updated);
-}
-
-std::string LauncherValue(const std::string& state_dir, const std::string& key) {
-    const auto cfg = LauncherCfg(state_dir);
-    const auto it = cfg.find(key);
-    return it == cfg.end() ? "" : it->second;
-}
-
-bool SetLauncherValue(const std::string& state_dir, const std::string& key, const std::string& value) {
-    std::error_code ec;
-    fs::create_directories(state_dir, ec);
-    auto cfg = LauncherCfg(state_dir);
-    cfg[key] = value.substr(0, value.find('\n'));
-    std::string text = "# What the launcher remembers (MackyGames).\n";
-    for (const auto& [k, v] : cfg) text += k + "=" + v + "\n";
-    return macky::game::WriteFileAtomic(state_dir + "/launcher.cfg", text);
 }
 
 } // namespace sims2

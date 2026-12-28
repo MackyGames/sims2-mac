@@ -75,7 +75,6 @@ int main() {
     assert(SetSurround(props, state, false) && !Surround(props, state));
     assert(ApplySurroundDefault(props, state) && !fs::exists(props));  // stereo is what the game does by itself
 
-    assert(SetLauncherValue(state, "copy", "/a b/c") && LauncherValue(state, "copy") == "/a b/c" && LauncherValue(state, "surround") == "0");
     fs::remove_all(t);
     std::cout << "launcher data OK\n";
 }

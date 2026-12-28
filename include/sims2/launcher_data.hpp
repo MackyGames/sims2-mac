@@ -51,8 +51,4 @@ bool ApplySurroundDefault(const std::string& user_props, const std::string& stat
 std::string WithSoundOutputMode(const std::string& xml, const std::string& mode);
 std::string SoundOutputMode(const std::string& xml);  // "" when it has none
 
-// One value of <state_dir>/launcher.cfg ("key=value" lines), and writing it without losing the others.
-std::string LauncherValue(const std::string& state_dir, const std::string& key);
-bool SetLauncherValue(const std::string& state_dir, const std::string& key, const std::string& value);
-
 } // namespace sims2
