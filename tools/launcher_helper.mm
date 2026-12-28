@@ -4,7 +4,10 @@
 //   check <folder>                          one folder the player chose    {"result":"copy", ...}
 //   copy <root> <dest> <steam|ea|disc|pc>   copies or resumes
 //   remove <dest>                           deletes a copy of ours; never the original nor the saved games
-//   prepare <root>                          native module, before the first start
+//   steps                                   what is missing before Play     {"result":"steps",...}
+//   prepare [root]                          does it; the same list for this launcher and for MackyStore
+//   install_tools                           opens Apple's installer of the Command Line Tools
+//   update_check | update                   this app's own update (macky/app_update.hpp)
 //   art <root> [language]                   {"result":"picture","name":...,"png":<base64>} each; nothing is kept on disk
 //   unpack <zip> <folder>                   a .zip the player brought, into an empty folder
 //   settings                                {"result":"settings", ...}
@@ -17,15 +20,17 @@
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
 
+#include "macky/app_update.hpp"
 #include "macky/diag_export.hpp"
 #include "macky/formats/dbpf.hpp"
 #include "macky/game_launch.hpp"
 #include "macky/image_snapshot.hpp"
 #include "macky/install.hpp"
+#include "macky/launcher_helper.hpp"
 #include "macky/locale.hpp"
 #include "macky/prepare_screen.hpp"
 #include "macky/shared_cache.hpp"
-#include "macky/step_lines.hpp"
+#include "macky/step_list.hpp"
 #include "macky/window_layer.hpp"
 #include "sims2/language.hpp"
 #include "sims2/launcher_data.hpp"
@@ -38,6 +43,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <memory>
 #include <thread>
 
 namespace fs = std::filesystem;
@@ -51,7 +57,7 @@ steps::Writer out;
 std::string StateDir() {
     const std::string dir = macky::game::StateDir(macky::game::HomeDir(), "TheSims2");
     std::error_code ec;
-    fs::create_directories(dir, ec);
+    fs::create_directories(dir + "/prepare", ec);  // where the lock lives
     return dir;
 }
 std::string UserProps() { return macky::game::HomeDir() + "/Documents/Games/The Sims 2/Config/userProps.xml"; }
@@ -150,12 +156,10 @@ int Unpack(const std::string& zip, const std::string& folder) {
 
 // ---- Preparing ----
 
-int Prepare(const std::string& root) {
-    out.Running("prepare");
-    const sims2::CopyCheck c = sims2::CheckCopy(root);
-    if (c.state != sims2::CopyState::Ok) return out.Failed("prepare", sims2::CopyStateName(c.state)), 1;
+// The same values as the game's own preparation (src/main.cpp): both must agree on the module.
+// false: Steam's code can be read only after Steam has approved the first start; that start goes without the module.
+bool ModuleOptions(const sims2::CopyCheck& c, macky::prepare::Options& o) {
     const std::string state = StateDir();
-    // The same values as the game's own preparation (src/main.cpp): both must agree on the module.
     macky::prepare::ScreenParams p;
     p.game_id = "TheSims2";
     p.log_tag = "[TheSims2]";
@@ -165,32 +169,79 @@ int Prepare(const std::string& root) {
     p.module_path = state + "/" + sims2::NativeModuleName(c.exe_sha256);
     p.recomp_args = {"--lift-section", ".securom"};
     if (c.install.kind == sims2::SourceKind::Steam) p.image_snapshot = macky::DecryptedSnapshotPath(state, c.exe_sha256);
-    macky::prepare::Options o;
     std::string why;
-    const auto result = [&](const char* mode) {
-        out.Line(steps::Object().Text("result", "prepare").Text("mode", mode));
-        out.Done("prepare");
-        return 0;
-    };
-    // Steam's code can be read only after Steam has approved the first start: that start goes without the module.
-    if (!macky::prepare::PrepareOptions(p, o, why)) return result("after_first_start");
+    return macky::prepare::PrepareOptions(p, o, why);
+}
+
+steps::StepEnd Translate(const sims2::CopyCheck& c, const steps::Report& report) {
+    using steps::StepEnd;
+    macky::prepare::Options o;
+    if (!ModuleOptions(c, o)) return StepEnd::Ok();
     macky::prepare::Preparer prep(o);
     const macky::prepare::Plan plan = prep.Evaluate();
-    if (plan.tools_missing) return out.Failed("prepare", "tools_missing"), 1;
-    if (!plan.must_wait) return result(plan.module_to_load.empty() ? "slower" : "ready");
-    if (!prep.Start()) return out.Failed("prepare", "cannot_start"), 1;
+    if (plan.tools_missing) return StepEnd::Fail("tools_missing");
+    if (!plan.must_wait) return StepEnd::Ok();
+    if (!prep.Start()) return StepEnd::Fail("cannot_start");
     for (;;) {
         const macky::prepare::Progress now = prep.Poll();
-        if (steps::StopRequested()) return prep.Cancel(), out.Cancelled("prepare"), 2;  // finished parts stay on disk
+        if (steps::StopRequested()) return prep.Cancel(), StepEnd::Stop();  // finished parts stay on disk
         if (now.finished) {
-            if (!now.success) return out.Failed("prepare", "build_failed", now.error), 1;
+            if (!now.success) return StepEnd::Fail("build_failed", now.error);
             break;
         }
-        if (now.stage == macky::prepare::Stage::Compiling) out.Running("prepare", now.done, now.total);
+        if (now.stage == macky::prepare::Stage::Compiling) report(now.done, now.total, "");
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
-    if (!prep.Finish()) return out.Failed("prepare", "build_failed"), 1;
-    return result("ready");
+    return prep.Finish() ? StepEnd::Ok() : StepEnd::Fail("build_failed");
+}
+
+// Steam's copy is played where Steam put it, so MackyStore can prepare it without asking anything. Any other copy is
+// chosen, and copied, in the game's own launcher.
+std::string CopyInSteam() {
+    for (const auto& i : sims2::DetectInstalls())
+        if (i.kind == sims2::SourceKind::Steam && sims2::CheckCopy(i.game_root).state == sims2::CopyState::Ok) return i.game_root;
+    return "";
+}
+
+// What is missing before Play (macky/step_list.hpp): the same list for this launcher and for MackyStore. The state of
+// each one is what is on disk, so there is nothing to keep up to date by hand.
+steps::StepList Steps(std::string root) {
+    if (root.empty()) root = sims2::LauncherValue(StateDir(), "root");
+    // Checked once: reading the exe takes a moment.
+    const auto copy = std::make_shared<sims2::CopyCheck>(root.empty() ? sims2::CopyCheck{} : sims2::CheckCopy(root));
+    const auto ok = [copy] { return copy->state == sims2::CopyState::Ok; };
+    steps::StepList list(StateDir() + "/prepare");
+    list.Add({"copy", {}, ok, [copy, ok](const steps::Report&) {
+        if (ok()) return steps::StepEnd::Ok();
+        if (copy->state != sims2::CopyState::NotTheGame) return steps::StepEnd::Fail(copy->state == sims2::CopyState::NotForPlayers ? "copy_unsupported" : "copy_incomplete");
+        const std::string steam = CopyInSteam();
+        if (steam.empty()) return steps::StepEnd::Fail("copy_missing");
+        *copy = sims2::CheckCopy(steam);
+        sims2::SetLauncherValue(StateDir(), "root", steam);
+        sims2::SetLauncherValue(StateDir(), "setup", "1");  // the launcher opens on Play
+        return steps::StepEnd::Ok();
+    }});
+    // Without the first start of a Steam copy there is nothing to translate yet, so nothing to ask Apple's tools for.
+    const auto later = [copy, ok] { macky::prepare::Options o; return ok() && !ModuleOptions(*copy, o); };
+    steps::Step tools = macky::helper::ToolsStep();
+    tools.present = [there = tools.present, later] { return there() || later(); };
+    list.Add(tools);
+    list.Add({"translate", {}, [copy, ok, later] {
+        if (!ok()) return false;
+        if (later()) return true;
+        macky::prepare::Options o;
+        ModuleOptions(*copy, o);
+        const auto plan = macky::prepare::Preparer(o).Evaluate();
+        return !plan.must_wait && !plan.tools_missing;
+    }, [copy](const steps::Report& report) { return Translate(*copy, report); }});
+    return list;
+}
+
+int Prepare(const std::string& root) {
+    const sims2::CopyCheck c = root.empty() ? sims2::CopyCheck{} : sims2::CheckCopy(root);
+    macky::prepare::Options o;
+    if (c.state == sims2::CopyState::Ok) out.Line(steps::Object().Text("result", "prepare").Text("mode", ModuleOptions(c, o) ? "ready" : "after_first_start"));
+    return static_cast<int>(Steps(root).Run(out));
 }
 
 // ---- Pictures ----
@@ -433,7 +484,7 @@ int main(int argc, char** argv) {
         const std::vector<std::string> a(argv + 1, argv + argc);
         const std::string cmd = a.empty() ? "" : a[0];
         const auto one_at_a_time = [&](const std::function<int()>& work) {
-            const steps::Lock lock(StateDir() + "/preparing.lock");
+            const steps::Lock lock(StateDir() + "/prepare/preparing.lock");
             if (!lock.Held()) return out.Failed(cmd, "already_running"), 1;
             return work();
         };
@@ -445,7 +496,14 @@ int main(int argc, char** argv) {
             if (r != macky::install::Result::Ok) return out.Failed("remove", macky::install::ResultName(r)), 1;
             return out.Done("remove"), 0;
         });
-        if (cmd == "prepare" && a.size() == 2) return one_at_a_time([&] { return Prepare(a[1]); });
+        if (cmd == "steps" && a.size() == 1) return out.Line(Steps("").Describe()), 0;
+        if (cmd == "prepare" && a.size() <= 2) return Prepare(a.size() == 2 ? a[1] : "");  // two at once: one works, the other follows it
+        if (cmd == "install_tools" && a.size() == 1) return macky::helper::InstallTools(out);
+        if ((cmd == "update_check" || cmd == "update") && a.size() == 1) {
+            const std::string app = fs::path(NSBundle.mainBundle.executablePath.stringByResolvingSymlinksInPath.UTF8String).parent_path().parent_path().parent_path().string();
+            const auto o = macky::update::OptionsOf(app, StateDir() + "/update");
+            return cmd == "update" ? macky::update::InstallCommand(out, o) : macky::update::CheckCommand(out, o);
+        }
         if (cmd == "art" && (a.size() == 2 || a.size() == 3)) return Art(a[1], a.size() == 3 ? a[2] : "en");
         if (cmd == "unpack" && a.size() == 3) return one_at_a_time([&] { return Unpack(a[1], a[2]); });
         if (cmd == "texts" && a.size() == 2) return Texts(a[1]);
@@ -458,7 +516,7 @@ int main(int argc, char** argv) {
         if (cmd == "set" && a.size() == 3 && (a[1] == "language" || a[1] == "root")) return SetText(a[1], a[2]);
         if (cmd == "set" && a.size() == 3 && (a[2] == "0" || a[2] == "1")) return Set(a[1], a[2] == "1");
         std::fprintf(stderr, "usage: sims2_launcher_helper scan | check <folder> | copy <root> <dest> <source> | remove <dest> |\n"
-                             "       prepare <root> | art <root> [language] | unpack <zip> <folder> | settings |\n"
+                             "       steps | prepare [root] | install_tools | update_check | update | art <root> [language] | unpack <zip> <folder> | settings |\n"
                              "       set <fullscreen|surround|share|log|setup> <0|1> | set <language|root> <value> | texts <folder> |\n"
                              "       before_play | report <log> <zip>\n");
         return 64;

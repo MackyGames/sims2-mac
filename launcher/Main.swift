@@ -1,5 +1,6 @@
 // The Sims 2 launcher: installs the player's copy the first time, then plays it.
 //   TheSims2Launcher                 opens it
+//   TheSims2Launcher --opens         0 if it can open; no window
 //   TheSims2Launcher --shots <dir>   writes one picture per screen, with what this Mac has, and quits (design checks)
 import SwiftUI
 
@@ -70,6 +71,12 @@ struct Root: View {
         if let i = arguments.firstIndex(of: "--shots"), i + 1 < arguments.count {
             app.setActivationPolicy(.prohibited)
             Task { await shots(to: arguments[i + 1]); exit(0) }
+            app.run()
+        }
+        // The update asks the new version this before it takes the place of the old one (macky/app_update.hpp).
+        if arguments.contains("--opens") {
+            app.setActivationPolicy(.prohibited)
+            Task { await model.open(); _ = makeWindow(); exit(model.texts.isEmpty || model.page == .loading ? 1 : 0) }
             app.run()
         }
         let delegate = Delegate()

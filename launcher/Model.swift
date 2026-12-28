@@ -426,7 +426,7 @@ enum Stage { case ready, offline, gone, steamClosed, preparing, failed, playing 
         }
     }
     private func prepareGame(_ root: String) async -> HelperEnd {
-        await work(["prepare", root]) { line in firstStartPrepares = line.text("mode") == "after_first_start" }
+        await work(["prepare", root]) { line in if line.text("result") == "prepare" { firstStartPrepares = line.text("mode") == "after_first_start" } }
     }
     func installTools() {
         let install = Process()

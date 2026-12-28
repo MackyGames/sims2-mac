@@ -7,7 +7,7 @@
 | `launcher/Skin.swift` | Colors, fonts and pictures. The pictures are the game's own, read from the copy at run time, except the pack icons below |
 | `launcher/Model.swift` | What the launcher knows and does. Every flow is here |
 | `launcher/Wizard.swift`, `launcher/Launcher.swift` | The screens |
-| `tools/launcher_helper.mm` | `Contents/Helpers/sims2_launcher_helper`: finds, checks, copies, prepares and changes settings. Its commands are listed at the top of the file |
+| `tools/launcher_helper.mm` | `Contents/Helpers/sims2_launcher_helper`: finds, checks, copies, prepares and changes settings. `steps` and `prepare` are the list of steps of [macky-core](../../macky-core/docs/launcher.md#the-list-of-steps) (copy, tools, translate), so MackyStore prepares the game the same way. Its commands are listed at the top of the file |
 | `src/launcher_data.cpp` | Packs of a copy, which folder is a copy, sound setting |
 
 ## Pack icons
@@ -23,7 +23,7 @@ The copy only has 16 px pack icons, so the build puts sharper ones into `Content
 
 | Copy | In the launcher | Starts today |
 |---|---|---|
-| Steam (Legacy Collection) | Found by itself in every Steam library. **Played from Steam's folder: never copied, never deleted** (`in_place` in the helper's answer); uninstalling is asked to Steam | Not tried to the end: needs the player's Steam session |
+| Steam (Legacy Collection) | Found by itself in every Steam library. **Played from Steam's folder: never copied, never deleted** (`in_place` in the helper's answer); uninstalling is asked to Steam | No: Steam's protection refuses it (`S:0000065432`, macky-core `docs/sintomas.md`); the loading screen says so |
 | EA App (Ultimate Collection) | Found in bottles, or brought as a `.zip` or folder | No: EA's activation is not supported yet |
 | Installed on a PC from the discs | `.zip` or folder | No: SecuROM |
 | Discs or ISO, Mac App Store (Super Collection) | Shown disabled, "coming soon" | No |
@@ -47,6 +47,7 @@ Asked once, at the end of the first run (`Step.share`), on a screen that explain
 ## Checking it
 
 - `SIMS2_DEV_RUN=1` in the launcher's environment: Play starts what `launch.cfg` names (`exe=`, `native_module=`) over the copy the game finds by itself. For development; nothing in the launcher shows it.
+- `TheSims2Launcher --opens` ends with 0 if the launcher can open. The update asks the new version this.
 - `TheSims2Launcher --shots <dir>` writes one picture per screen with what this Mac has.
 - Run it with an isolated home so it never touches real settings or saves: `HOME=<dir> CFFIXED_USER_HOME=<dir>`.
 - `ctest -R 'launcher|language'`.
