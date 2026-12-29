@@ -35,6 +35,7 @@ SteamGuestReport PrepareSteamGuest(macky::X86HybridExecutor& exec, const SteamGu
     opt.injected_library = setup.injected_library;
     opt.client_dll_host_file = setup.steamclient_dll.empty() ? sb::FindWindowsSteamClientDll() : setup.steamclient_dll;
     opt.app_id = setup.injected_library ? 0u : kSteamAppId;
+    opt.game_language = sb::SteamLanguageName(setup.language);
     r.steamclient_dll = opt.client_dll_host_file;
     sb::InstallGuestSteamClient(exec, opt);
 

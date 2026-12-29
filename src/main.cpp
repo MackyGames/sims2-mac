@@ -568,6 +568,8 @@ int main(int argc, char** argv) {
             SeedSims2Registry(steam_root, false, sims2::RegistryFor(lang_code));
             game_root = steam_root;
         }
+        // Never write HKCU\Software\Electronic Arts\The Sims 2 Ultimate Collection 25 (Steam's install script does):
+        // with that key the exe keeps its saves in "The Sims 2 Legacy" and the player's own disappear from the game.
     }
 
     // Step 2: Prepare shaders with live status
@@ -743,6 +745,7 @@ int main(int argc, char** argv) {
                         sims2::SteamGuestSetup sg;
                         sg.state_dir = state_dir;
                         sg.exe_sha256 = exe_sha256;
+                        sg.language = lang_code;
                         const char* helper = std::getenv("MACKY_RECOMP"); // development: outside the bundle
                         const std::string contents = macky::prepare::BundleContentsDir();
                         sg.recomp_helper = helper && *helper ? helper : contents.empty() ? "" : contents + "/Helpers/macky_recomp";

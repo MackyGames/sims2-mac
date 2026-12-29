@@ -26,6 +26,7 @@ struct SteamGuestSetup {
     std::string state_dir;                   // ~/Library/Application Support/MackyGames/TheSims2 ("" = no snapshot)
     std::string exe_sha256;
     std::string recomp_helper;               // macky_recomp: the DRM's own module runs translated ("" = interpreter)
+    std::string language;                    // BCP 47: the exe asks Steam for its language ("" = the one set in Steam)
     std::string steamclient_dll;             // "" = macky::steam_bridge::FindWindowsSteamClientDll()
     const macky::steam_bridge::ClientLibrary* injected_library = nullptr; // tests: simulated client
     int64_t steam_pid = -1;                  // tests: pid that stands in for steam_osx (-1 = the real one)
