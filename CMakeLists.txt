@@ -49,7 +49,8 @@ set_target_properties(TheSims2 PROPERTIES
     OUTPUT_NAME "TheSims2"
 )
 # LSMinimumSystemVersion (macky-core's MACKY_MACOS_MIN), the category and LSSupportsGameMode (macOS Game Mode in
-# native full screen) come from macky-core, not from resources/Info.plist.
+# native full screen) come from macky-core, not from resources/Info.plist. So do the version (version.txt) and where
+# the app looks for a newer one (resources/update.cfg).
 macky_game_info_plist(TheSims2 CATEGORY public.app-category.simulation-games)
 
 target_link_libraries(TheSims2
