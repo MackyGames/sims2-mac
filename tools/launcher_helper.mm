@@ -11,12 +11,13 @@
 //   art <root> [language]                   {"result":"picture","name":...,"png":<base64>} each; nothing is kept on disk
 //   unpack <zip> <folder>                   a .zip the player brought, into an empty folder
 //   settings                                {"result":"settings", ...}
-//   set <fullscreen|surround|share|log|setup> <0|1>
+//   set <fullscreen|surround|share|reports|log|setup> <0|1>
 //   set language <code|"">                  "" follows macOS
 //   set root <folder|"">                    where our copy is
 //   texts <locale folder>                   {"result":"text","key":...,"value":...} and {"result":"language",...} each
 //   play [slower]                           becomes the game; slower: without what is not prepared yet
 //   report <log> <zip>                      what happened the last time, to send by hand
+//   failure <crash|step> <where> <code> [<log> [<detail>]] | send_reports   only with the player's yes (macky/reports.hpp)
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
 
@@ -29,6 +30,7 @@
 #include "macky/launcher_helper.hpp"
 #include "macky/locale.hpp"
 #include "macky/prepare_screen.hpp"
+#include "macky/reports.hpp"
 #include "macky/shared_cache.hpp"
 #include "macky/step_list.hpp"
 #include "macky/window_layer.hpp"
@@ -397,6 +399,8 @@ int Settings() {
                  .Flag("surround", sims2::Surround(UserProps(), state))
                  .Flag("share", consent == macky::shared_cache::Consent::Yes)
                  .Flag("share_asked", consent != macky::shared_cache::Consent::Unknown)
+                 .Flag("reports", macky::reports::Enabled(state))
+                 .Text("last_report", macky::reports::LastSent(state))
                  .Flag("log", macky::helper::Value(state, "log") != "0")
                  .Flag("setup", macky::helper::Value(state, "setup") == "1")
                  .Text("root", macky::helper::Value(state, "root"))
@@ -410,6 +414,7 @@ int Set(const std::string& key, bool on) {
     const bool ok = key == "fullscreen" ? macky::WriteRememberedFullscreen(state, on)
                   : key == "surround"   ? sims2::SetSurround(UserProps(), state, on)
                   : key == "share"      ? macky::shared_cache::WriteConsent(state, on)
+                  : key == "reports"    ? macky::reports::SetEnabled(state, on)
                   : key == "setup"      ? macky::helper::SetValue(state, "setup", on ? "1" : "0")
                   : key == "log"        ? macky::helper::SetValue(state, "log", on ? "1" : "0")
                                         : false;
@@ -441,6 +446,20 @@ int Report(const std::string& log, const std::string& zip) {
     o.extra_info.push_back({"copy", sims2::CopyStateName(c.state)});
     for (const auto& p : c.packs) o.extra_info.push_back({"pack", p});
     return macky::helper::Report(out, o, zip);
+}
+
+macky::reports::Options FailureReports() {
+    macky::reports::Options o;
+    o.game_id = kGameId;
+    // The helper is not the app's main program, so its own bundle has no version.
+    const auto contents = fs::path(NSBundle.mainBundle.executablePath.stringByResolvingSymlinksInPath.UTF8String).parent_path().parent_path();
+    NSDictionary* info = [NSDictionary dictionaryWithContentsOfFile:@((contents / "Info.plist").c_str())];
+    if (NSString* version = info[@"CFBundleShortVersionString"]) o.app_version = version.UTF8String;
+    o.exe_path = sims2::CheckCopy(macky::helper::Value(StateDir(), "root")).install.exe_path;
+    o.state_dir = StateDir();
+    const char* test = std::getenv("SIMS2_REPORTS_URL");  // tests: a local Worker
+    o.endpoint_url = test && *test ? test : "https://macky-cache.mackygames.workers.dev";
+    return o;
 }
 
 // Becomes the game. `slower`: without waiting for the preparation.
@@ -490,14 +509,15 @@ int main(int argc, char** argv) {
         if (cmd == "texts" && a.size() == 2)
             return macky::helper::Texts(out, {{a[1] + "/macky", a[1]}, {"macky.launcher.", "sims2.launcher."}, Language().code, sims2::SupportedCodes()});
         if (cmd == "report" && a.size() == 3) return Report(a[1], a[2]);
+        if (cmd == "failure" || cmd == "send_reports") return macky::reports::Command(out, FailureReports(), a);
         if (cmd == "play" && (a.size() == 1 || (a.size() == 2 && a[1] == "slower"))) return Play(a.size() == 2);
         if (cmd == "settings" && a.size() == 1) return Settings();
         if (cmd == "set" && a.size() == 3 && (a[1] == "language" || a[1] == "root")) return SetText(a[1], a[2]);
         if (cmd == "set" && a.size() == 3 && (a[2] == "0" || a[2] == "1")) return Set(a[1], a[2] == "1");
         std::fprintf(stderr, "usage: sims2_launcher_helper scan | check <folder> | copy <root> <dest> <source> | remove <dest> |\n"
                              "       steps | prepare [root] | install_tools | update_check | update | art <root> [language] | unpack <zip> <folder> | settings |\n"
-                             "       set <fullscreen|surround|share|log|setup> <0|1> | set <language|root> <value> | texts <folder> |\n"
-                             "       play [slower] | report <log> <zip>\n");
+                             "       set <fullscreen|surround|share|reports|log|setup> <0|1> | set <language|root> <value> | texts <folder> |\n"
+                             "       play [slower] | report <log> <zip> | failure <crash|step> <where> <code> [<log> [<detail>]] | send_reports\n");
         return 64;
     }
 }

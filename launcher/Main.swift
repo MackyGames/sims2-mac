@@ -10,7 +10,7 @@ import SwiftUI
             sources: [(.steam, true), (.ea, true), (.pc, true), (.discs, false), (.appStore, false)],
             editions: [.steam: "The Sims 2 Legacy Collection", .ea: "The Sims 2 Ultimate Collection", .appStore: "Super Collection"],
             steamApp: 3314070, steamGigabytes: 14, packs: allPacks,
-            settings: [.fullscreen, .surround, .share], languageIsTheGames: true, playsUnprepared: true,
+            settings: [.fullscreen, .surround, .share, .reports], languageIsTheGames: true, playsUnprepared: true,
             mods: saves + "/Downloads", saves: { _ in saves },
             legal: ["legal_trademarks", "legal_others"] + (bundledPackIcons.isEmpty ? [] : ["legal_credits"]),
             skin: { art, _ in sims2Skin(art) },
