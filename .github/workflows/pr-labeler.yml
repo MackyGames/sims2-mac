@@ -1,9 +1,10 @@
 # Repo kit (macky-core tools/templates/github, `macky repos sync`). Area labels from changed paths
-# (.github/labeler.yml). pull_request_target so it can label PRs; it never checks out PR code.
+# (.github/labeler.yml). Not the _target event: GitHub blocks it on public repos. A PR from a fork or from Dependabot
+# has a token that cannot label, so it is skipped.
 name: pr-labeler
 
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] only reads paths through the API; no PR code is checked out or run
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions: {}
@@ -14,6 +15,7 @@ concurrency:
 
 jobs:
   label:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
