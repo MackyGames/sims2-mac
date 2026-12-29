@@ -16,11 +16,11 @@ private func skia(_ size: CGFloat) -> Font {
 /// AC76E180 buttons in their four states). Shapes are drawn, so they are sharp on Retina and work without a copy.
 /// Type: the game uses ITC Benguiat Gothic Bold, which we may not ship; Skia Bold is the closest one macOS has.
 @MainActor func sims2Skin(_ art: GameArt) -> LauncherSkin {
-    let hasCopy = art["logo"] != nil  // the logo is the copy's own: without one, its name
+    let hasCopy = art["logo"] != nil  // the copy's own pictures; without one only the logo is ours to carry (resources/logo.png)
     let icons: [LauncherSection: (String, String)] = [.home: ("home", "house.fill"), .content: ("packs", "square.stack.3d.up.fill"),
                                                       .copy: ("folder", "folder.fill"), .settings: ("gears", "gearshape.2.fill")]
     return LauncherSkin(
-        title: "The Sims 2", logo: art["logo"],
+        title: "The Sims 2", logo: art["logo"] ?? Bundle.main.image(forResource: "logo"),
         backdrop: hasCopy ? art["map"] : nil,
         backdropTint: hasCopy ? [rgb(0x1B2366).opacity(0.88), rgb(0x3A4494).opacity(0.72)] : [rgb(0x1B2366), rgb(0x4A549E)],
         frame: [rgb(0xA9B2FC), rgb(0x929CEE), rgb(0x8089C4)], glow: rgb(0xC4F0A0), outline: rgb(0x1A2070),
@@ -35,7 +35,10 @@ private func skia(_ size: CGFloat) -> Font {
             guard let (file, symbol) = icons[section] else { return nil }
             if hasCopy, let image = art["icon_\(file)\(on ? "_on" : "")"] { return .image(image) }
             return .symbol(symbol)
-        })
+        },
+        // A clear day and the green of the plumb bob: the window of the .dmg has no map of the copy to brighten it.
+        diskImage: DiskImageLook(backdrop: [rgb(0x9CCBFF), rgb(0xDDEEFF), rgb(0xD5F0A0)], arrow: [rgb(0x3CC234), rgb(0x1E8A26)],
+                                 well: .white.opacity(0.6), edge: .white, plate: rgb(0x5673BB)))
 }
 
 // MARK: Pictures

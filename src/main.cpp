@@ -393,7 +393,7 @@ int main(int argc, char** argv) {
     std::cout << "[TheSims2] window and virtual desktop: " << kWidth << "x" << kHeight << " (display " << open_display << ")\n";
     SyncUserPropsDisplayMode(docs_dir + "/Config/userProps.xml", kWidth, kHeight);
     SDL_Window* window = SDL_CreateWindow(
-        "The Sims 2 — MackyGames (Apple Silicon Metal)",
+        "The Sims 2", // only the game's name, always
         SDL_WINDOWPOS_CENTERED_DISPLAY(open_display),
         SDL_WINDOWPOS_CENTERED_DISPLAY(open_display),
         kWidth,
@@ -430,7 +430,7 @@ int main(int argc, char** argv) {
     const float kPxScale = static_cast<float>(kPxWidth) / static_cast<float>(kWidth);
     std::cout << "[TheSims2] backbuffer Metal: " << kPxWidth << "x" << kPxHeight << " px (scale " << kPxScale << "x)\n";
 
-    macky::prepare::InstallPipelineProgressTitle(window, "The Sims 2", "The Sims 2 — MackyGames (Apple Silicon Metal)"); // pipelines n/N in the title while CreateDevice prepares them
+    macky::SetPipelinePrepareProgress([](uint32_t, uint32_t) { SDL_PumpEvents(); }); // the app keeps answering while CreateDevice prepares pipelines
     macky::IDirect3D9* d3d = macky::Direct3DCreate9(macky::D3D_SDK_VERSION);
     macky::D3DPRESENT_PARAMETERS pp{};
     pp.BackBufferWidth = kPxWidth;
