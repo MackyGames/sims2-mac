@@ -393,7 +393,7 @@ int main(int argc, char** argv) {
     std::cout << "[TheSims2] window and virtual desktop: " << kWidth << "x" << kHeight << " (display " << open_display << ")\n";
     SyncUserPropsDisplayMode(docs_dir + "/Config/userProps.xml", kWidth, kHeight);
     SDL_Window* window = SDL_CreateWindow(
-        "The Sims 2 — MackyGames (Apple Silicon Metal)",
+        "The Sims 2", // only the game's name, always
         SDL_WINDOWPOS_CENTERED_DISPLAY(open_display),
         SDL_WINDOWPOS_CENTERED_DISPLAY(open_display),
         kWidth,
@@ -430,7 +430,7 @@ int main(int argc, char** argv) {
     const float kPxScale = static_cast<float>(kPxWidth) / static_cast<float>(kWidth);
     std::cout << "[TheSims2] backbuffer Metal: " << kPxWidth << "x" << kPxHeight << " px (scale " << kPxScale << "x)\n";
 
-    macky::prepare::InstallPipelineProgressTitle(window, "The Sims 2", "The Sims 2 — MackyGames (Apple Silicon Metal)"); // pipelines n/N in the title while CreateDevice prepares them
+    macky::SetPipelinePrepareProgress([](uint32_t, uint32_t) { SDL_PumpEvents(); }); // the app keeps answering while CreateDevice prepares pipelines
     macky::IDirect3D9* d3d = macky::Direct3DCreate9(macky::D3D_SDK_VERSION);
     macky::D3DPRESENT_PARAMETERS pp{};
     pp.BackBufferWidth = kPxWidth;
@@ -568,6 +568,8 @@ int main(int argc, char** argv) {
             SeedSims2Registry(steam_root, false, sims2::RegistryFor(lang_code));
             game_root = steam_root;
         }
+        // Never write HKCU\Software\Electronic Arts\The Sims 2 Ultimate Collection 25 (Steam's install script does):
+        // with that key the exe keeps its saves in "The Sims 2 Legacy" and the player's own disappear from the game.
     }
 
     // Step 2: Prepare shaders with live status
@@ -743,6 +745,7 @@ int main(int argc, char** argv) {
                         sims2::SteamGuestSetup sg;
                         sg.state_dir = state_dir;
                         sg.exe_sha256 = exe_sha256;
+                        sg.language = lang_code;
                         const char* helper = std::getenv("MACKY_RECOMP"); // development: outside the bundle
                         const std::string contents = macky::prepare::BundleContentsDir();
                         sg.recomp_helper = helper && *helper ? helper : contents.empty() ? "" : contents + "/Helpers/macky_recomp";

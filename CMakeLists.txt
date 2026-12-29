@@ -142,6 +142,7 @@ add_custom_target(sims2_launcher ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:sims2_launcher_helper>" "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers/"
     COMMAND codesign --force --sign - "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Helpers/sims2_launcher_helper"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/resources/logo.png" "$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Resources/"
     COMMAND ${CMAKE_COMMAND} "-DSRC=${SIMS2_PACK_ART_DIR}" "-DDST=$<TARGET_BUNDLE_CONTENT_DIR:TheSims2>/Resources/packs"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/bundle_pack_art.cmake"
     DEPENDS "${CMAKE_BINARY_DIR}/TheSims2Launcher"

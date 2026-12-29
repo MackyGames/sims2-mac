@@ -4,6 +4,9 @@
 <dict>
     <key>MackyHelper</key>
     <string>sims2_launcher_helper</string>
+    <!-- They load the module made on the player's Mac, Steam's library or Metal Shader Converter, which has no developer (macky release). -->
+    <key>MackyLocalCode</key>
+    <array><string>TheSims2</string><string>sims2_launcher_helper</string><string>macky_recomp</string></array>
     <key>CFBundleDisplayName</key>
     <string>The Sims 2</string>
     <key>CFBundleDevelopmentRegion</key>
