@@ -2,7 +2,7 @@
 
 A project to play the Windows version of *The Sims 2*, with its expansion and stuff packs, on Macs with Apple Silicon, without Wine or Rosetta.
 
-> **Now in beta pre-release** (v0.1.0-beta.1, built with `macky-core` 0.1.1). This is an **unsigned test build**: the first final release will be signed and notarized by Apple. It is an independent open source project, not affiliated with Electronic Arts, Maxis, Microsoft, Valve or Apple. You need your own legal copy of the game; nothing from the game is included. [Details](#not-affiliated-with-anyone).
+> **Now in beta pre-release** (v0.1.0-beta.1, built with `macky-core` 0.1.1). Signed test builds for macOS. This is an independent open source project, not affiliated with Electronic Arts, Maxis, Microsoft, Valve or Apple. You need your own legal copy of the game; nothing from the game is included. [Details](#not-affiliated-with-anyone).
 
 ![The native macOS setup wizard where you select your copy of The Sims 2 (shown in Spanish)](docs/screenshots/launcher-copy-selection.png)
 
@@ -53,8 +53,7 @@ Beta pre-release: it works on the machine we tested, but expect rough edges.
 ## Getting started
 
 1. Download the `.dmg` from [Releases](https://github.com/MackyGames/sims2-mac/releases) and drag **The Sims 2** to Applications.
-2. Because this pre-release is unsigned, macOS will block the first launch. Open the app once and dismiss the warning, then go to **System Settings > Privacy & Security**, scroll down and click **Open Anyway** next to **The Sims 2**.
-3. Confirm with your password or Touch ID. From then on it opens normally. The launcher looks for your copy and guides you.
+2. Open it normally. The launcher looks for your copy and guides you.
 
 Want to build it yourself? See [docs/building.md](docs/building.md).
 
