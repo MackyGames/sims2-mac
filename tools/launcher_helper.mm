@@ -2,14 +2,14 @@
 // It answers with macky::steps lines (step_lines.hpp) on stdout and stops cleanly on SIGTERM, keeping what is done.
 //   scan                                    every copy on this Mac         {"result":"copy", ...} each, then done
 //   check <folder>                          one folder the player chose    {"result":"copy", ...}
-//   copy <root> <dest> <steam|ea|disc|pc>   copies or resumes
+//   copy <root> <dest> <steam|ea|disc|pc> [--move]   copies or resumes; --move only for a folder unpack filled
 //   remove <dest>                           deletes a copy of ours; never the original nor the saved games
 //   steps                                   what is missing before Play     {"result":"steps",...}
 //   prepare [root]                          does it; the same list for this launcher and for MackyStore
 //   install_tools                           opens Apple's installer of the Command Line Tools
 //   update_check | update                   this app's own update (macky/app_update.hpp)
 //   art <root> [language]                   {"result":"picture","name":...,"png":<base64>} each; nothing is kept on disk
-//   unpack <zip> <folder>                   a .zip the player brought, into an empty folder
+//   unpack <zip> <folder>                   a .zip the player brought, into an empty folder (marked .macky-unpacked)
 //   settings                                {"result":"settings", ...}
 //   set <fullscreen|surround|share|reports|log|setup> <0|1>
 //   set language <code|"">                  "" follows macOS
@@ -109,17 +109,41 @@ int Scan() {
     return 0;
 }
 
-int Copy(const std::string& root, const std::string& dest, const std::string& source) {
+// Unpack leaves it in the folder it filled: only what we unpacked ourselves may be moved instead of copied.
+constexpr const char* kUnpackedMarker = ".macky-unpacked";
+
+// Whether `path` is that folder or lies at most three folders under it (the game is up to two folders deep).
+bool IsInsideUnpacked(const std::string& path) {
+    std::error_code ec;
+    fs::path p = fs::weakly_canonical(path, ec);
+    if (ec) p = fs::path(path);
+    for (int up = 0; up <= 3 && !p.empty(); ++up) {
+        if (fs::is_regular_file(p / kUnpackedMarker, ec)) return true;
+        if (p == p.parent_path()) break;
+        p = p.parent_path();
+    }
+    return false;
+}
+
+int Copy(const std::string& root, const std::string& dest, const std::string& source, bool move) {
     const sims2::CopyCheck c = sims2::CheckCopy(root);
     if (c.state != sims2::CopyState::Ok) return out.Failed("copy", sims2::CopyStateName(c.state)), 1;
     std::string current;
     macky::helper::SetValue(StateDir(), "root", dest);  // from the first byte: an unfinished copy is found again
-    const auto r = macky::install::CopyGame(c.install.game_root, dest, {kGameId, source, c.install.game_root, false},
-                                            [&](const macky::install::Progress& p) {
-                                                current = p.current;
-                                                out.Running("copy", p.done, p.total, p.current);
-                                                return !steps::StopRequested();
-                                            });
+    const auto progress = [&](const macky::install::Progress& p) {
+        current = p.current;
+        out.Running("copy", p.done, p.total, p.current);
+        return !steps::StopRequested();
+    };
+    const macky::install::Marker marker{kGameId, source, c.install.game_root, false};
+    // Moving is only for a folder we unpacked from the player's .zip; the player's own folders are always copied.
+    const bool may_move = move && IsInsideUnpacked(c.install.game_root);
+    const auto r = may_move ? macky::install::MoveGame(c.install.game_root, dest, marker, progress)
+                            : macky::install::CopyGame(c.install.game_root, dest, marker, progress);
+    if (may_move) {
+        std::error_code ec;
+        fs::remove(fs::path(dest) / kUnpackedMarker, ec);  // our copy is not something unpacked to move again
+    }
     if (r == macky::install::Result::Ok) return out.Done("copy"), 0;
     if (r == macky::install::Result::Cancelled) return out.Cancelled("copy"), 2;
     out.Failed("copy", macky::install::ResultName(r), current);
@@ -153,6 +177,7 @@ int Unpack(const std::string& zip, const std::string& folder) {
         fs::remove_all(folder, ec);
         return out.Failed("unpack", full ? "no_space" : "bad_zip"), 1;
     }
+    if (!(std::ofstream(fs::path(folder) / kUnpackedMarker) << "sims2-mac\n")) return out.Failed("unpack", "cannot_write"), 1;
     return out.Done("unpack"), 0;
 }
 
@@ -169,8 +194,17 @@ bool ModuleOptions(const sims2::CopyCheck& c, macky::prepare::Options& o) {
     p.state_dir = state;
     p.local_coverage_dir = state + "/" + sims2::CoverageDirName(c.exe_sha256);
     p.module_path = state + "/" + sims2::NativeModuleName(c.exe_sha256);
-    p.recomp_args = {"--lift-section", ".securom"};
-    if (c.install.kind == sims2::SourceKind::Steam) p.image_snapshot = macky::DecryptedSnapshotPath(state, c.exe_sha256);
+    const sims2::KnownExe* known = sims2::FindKnownExe(c.exe_sha256);
+    const bool steam_exe = known && known->kind == sims2::SourceKind::Steam;
+    const bool dev_securom = known && known->kind == sims2::SourceKind::Disc;
+    if (steam_exe) {
+        p.image_snapshot = macky::DecryptedSnapshotPath(state, c.exe_sha256);
+    } else if (dev_securom) {
+        p.recomp_args = {"--lift-section", ".securom"};
+    } else {
+        p.whole_program = true;
+        p.recomp_args = {"--static"};
+    }
     std::string why;
     return macky::prepare::PrepareOptions(p, o, why);
 }
@@ -215,7 +249,7 @@ steps::StepList Steps(std::string root) {
     steps::StepList list(StateDir() + "/prepare");
     list.Add({"copy", {}, ok, [copy, ok](const steps::Report&) {
         if (ok()) return steps::StepEnd::Ok();
-        if (copy->state != sims2::CopyState::NotTheGame) return steps::StepEnd::Fail(copy->state == sims2::CopyState::NotForPlayers ? "copy_unsupported" : "copy_incomplete");
+        if (copy->state != sims2::CopyState::NotTheGame) return steps::StepEnd::Fail(copy->state == sims2::CopyState::Incomplete ? "copy_incomplete" : "copy_unsupported");
         const std::string steam = CopyInSteam();
         if (steam.empty()) return steps::StepEnd::Fail("copy_missing");
         *copy = sims2::CheckCopy(steam);
@@ -490,7 +524,8 @@ int main(int argc, char** argv) {
         };
         if (cmd == "scan" && a.size() == 1) return Scan();
         if (cmd == "check" && a.size() == 2) return ReportCopy(sims2::CheckCopy(a[1]), "pc"), 0;
-        if (cmd == "copy" && a.size() == 4) return one_at_a_time([&] { return Copy(a[1], a[2], a[3]); });
+        if (cmd == "copy" && (a.size() == 4 || (a.size() == 5 && a[4] == "--move")))
+            return one_at_a_time([&] { return Copy(a[1], a[2], a[3], a.size() == 5); });
         if (cmd == "remove" && a.size() == 2) return one_at_a_time([&] {
             const auto r = macky::install::RemoveGame(a[1], kGameId);
             if (r != macky::install::Result::Ok) return out.Failed("remove", macky::install::ResultName(r)), 1;
