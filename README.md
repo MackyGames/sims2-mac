@@ -68,6 +68,10 @@ You do not need to be an expert: players, testers on other Macs, programmers and
 - [AGENTS.md](AGENTS.md): rules, findings and how to run it for development.
 - [PLAN.md](PLAN.md): the plan. [docs/launcher.md](docs/launcher.md): how the launcher works.
 
+## Acknowledgments
+
+Thank you to the open-source projects we study as technical references — especially [DXVK](https://github.com/doitsujin/dxvk), [DXMT](https://github.com/3Shain/dxmt), [Wine](https://gitlab.winehq.org/wine/wine), [x86recomp](https://github.com/JTM-rootstorm/x86recomp), [daisy](https://github.com/nullmoth/daisy), and NX2Apple — as well as the community artists credited in [CREDITS.md](CREDITS.md). We never copy code from reference projects; we study their mechanisms and reimplement what we need in [`macky-core`](https://github.com/MackyGames/macky-core#acknowledgments), where the full list of reference projects lives.
+
 ## Not affiliated with anyone
 
 This is an independent, open source project. It is **not affiliated with, endorsed by or sponsored by** any of the companies named here.
