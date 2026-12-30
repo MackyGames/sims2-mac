@@ -114,6 +114,8 @@ const char* CopyStateName(CopyState s) {
     case CopyState::NotTheGame: return "not_the_game";
     case CopyState::Incomplete: return "incomplete";
     case CopyState::NotForPlayers: return "not_for_players";
+    case CopyState::EaUnsupported: return "ea_unsupported";
+    case CopyState::DiscUnsupported: return "disc_unsupported";
     }
     return "?";
 }
@@ -136,8 +138,13 @@ CopyCheck CheckCopy(const std::string& path) {
     c.exe_sha256 = exe.sha256;
     const KnownExe* known = FindKnownExe(exe.sha256);
     c.known_exe = known != nullptr;
-    // The only disc exe in the table is the development one (sources.cpp).
-    c.state = known && known->kind == SourceKind::Disc ? CopyState::NotForPlayers : CopyState::Ok;
+    using macky::sources::Protection;
+    if (exe.protection == Protection::OriginOoa || (known && known->kind == SourceKind::EaApp))
+        c.state = CopyState::EaUnsupported;
+    else if (exe.protection == Protection::SafeDisc)
+        c.state = CopyState::DiscUnsupported;
+    else
+        c.state = CopyState::Ok;
     return c;
 }
 

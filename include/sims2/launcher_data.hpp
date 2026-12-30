@@ -27,6 +27,8 @@ enum class CopyState {
     NotTheGame,       // no base game data in it
     Incomplete,       // the base game or the exe is missing something
     NotForPlayers,    // a development build: never offered
+    EaUnsupported,    // EA App exe wrapped by Origin activation (.ooa): not playable yet
+    DiscUnsupported,  // disc exe with SecuROM or SafeDisc: not playable yet
 };
 const char* CopyStateName(CopyState s);
 struct CopyCheck {

@@ -337,10 +337,11 @@ int main(int argc, char** argv) {
     if (no_native_module) native_module.clear();
     if (exe_override.empty() || native_module.empty()) {
         const macky::game::LaunchConfig cfg = macky::game::ReadLaunchConfig(state_dir + "/launch.cfg", home);
-        // native_module= belongs to the exe of the same file: another copy (--exe) prepares its own.
+        // native_module= belongs to the exe of the same file: another copy (--exe, as the launcher's play does)
+        // prepares its own. Without exe= in the file nothing says which exe it was built for, so --exe skips it.
         std::error_code cfg_ec;
-        const bool cfg_exe = exe_override.empty() || cfg.exe.empty() || exe_override == cfg.exe ||
-                             fs::equivalent(exe_override, cfg.exe, cfg_ec);
+        const bool cfg_exe = exe_override.empty() ||
+                             (!cfg.exe.empty() && (exe_override == cfg.exe || fs::equivalent(exe_override, cfg.exe, cfg_ec)));
         if (exe_override.empty()) exe_override = cfg.exe;
         if (native_module.empty() && !no_native_module && cfg_exe) native_module = cfg.native_module;
         dev_console_cfg = cfg.dev_console;
@@ -472,11 +473,13 @@ int main(int argc, char** argv) {
     // the Steam copy runs with its own data root and the Steam client bridge (sims2/steam_guest.hpp).
     std::string exe_sha256;
     bool steam_exe = false;
+    bool dev_securom = false;
     if (!exe_path.empty()) {
         const auto info = macky::sources::InspectExe(exe_path);
         exe_sha256 = info.ok ? info.sha256 : std::string();
         const sims2::KnownExe* known = exe_sha256.empty() ? nullptr : sims2::FindKnownExe(exe_sha256);
         steam_exe = known && known->kind == sims2::SourceKind::Steam;
+        dev_securom = known && known->kind == sims2::SourceKind::Disc;
     }
 
     // The game's own loading screen, from the copy that is about to run (.../<pack>/TSBin/Sims2EP9.exe).
@@ -540,12 +543,18 @@ int main(int argc, char** argv) {
     macky::prepare::ScreenParams screen_params;
     screen_params.game_id = "TheSims2";
     screen_params.log_tag = "[TheSims2]";
-    screen_params.recomp_args = {"--lift-section", ".securom"}; // SecuROM's relocated functions in the rld-s2mg exe
     screen_params.exe_path = exe_path;
     screen_params.state_dir = state_dir;
     screen_params.local_coverage_dir = coverage_dir;
     screen_params.module_path = state_dir + "/" + sims2::NativeModuleName(exe_sha256);
-    if (steam_exe) screen_params.image_snapshot = macky::DecryptedSnapshotPath(state_dir, exe_sha256);
+    if (steam_exe) {
+        screen_params.image_snapshot = macky::DecryptedSnapshotPath(state_dir, exe_sha256);
+    } else if (dev_securom) {
+        screen_params.recomp_args = {"--lift-section", ".securom"}; // SecuROM's relocated functions in the rld-s2mg exe
+    } else {
+        screen_params.whole_program = true;
+        screen_params.recomp_args = {"--static"};
+    }
     screen_params.draw = draw_ui;
     screen_params.brief = true;
     const bool prepare_module = !exe_path.empty() && native_module.empty() && !no_native_module && !no_prepare;
