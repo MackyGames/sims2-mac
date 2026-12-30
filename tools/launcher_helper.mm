@@ -270,6 +270,11 @@ steps::StepList Steps(std::string root) {
     steps::Step tools = macky::helper::ToolsStep();
     tools.present = [there = tools.present, later] { return there() || later(); };
     list.Add(tools);
+    // Steam copies need Valve's signed Windows steamclient.dll (downloaded from Valve's public CDN if not already cached).
+    const auto is_steam = [copy, ok] { return ok() && copy->install.kind == sims2::SourceKind::Steam; };
+    steps::Step steam_client = macky::helper::SteamClientStep(/*require_64bit=*/false);
+    steam_client.present = [there = steam_client.present, is_steam] { return !is_steam() || there(); };
+    list.Add(std::move(steam_client));
     list.Add({"translate", {}, [copy, ok, later] {
         if (!ok()) return false;
         if (later()) return true;

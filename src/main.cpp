@@ -33,6 +33,8 @@
 #include "macky/game_launch.hpp"
 #include "macky/prepare_screen.hpp"
 #include "macky/sdl_cursor.hpp"
+#include "macky/steam_bridge/steamclient_fetch.hpp"
+#include "macky/steam_bridge/steamclient_x86.hpp"
 #include "macky/x86_game_host.hpp"
 #include "sims2/boot_style.hpp"
 #include "sims2/loading_jokes.hpp"
@@ -623,6 +625,47 @@ int main(int argc, char** argv) {
             SDL_EnableScreenSaver();
             SDL_Quit();
             return 0;
+        }
+    }
+
+    // Fallback when launched directly without the launcher: download Valve's signed Windows steamclient.dll
+    // from Valve's public Linux Steam client CDN if neither the shared cache nor a local bottle has it.
+    if (steam_exe && macky::steam_bridge::FindWindowsSteamClientDll().empty()) {
+        ui_state.status = macky::L("macky.loading.steam_client");
+        ui_state.count.clear();
+        draw_ui(ui_state);
+        macky::steam_bridge::FetchSteamClientOptions fopt;
+        auto last_draw = std::chrono::steady_clock::now();
+        bool quit_requested = false;
+        fopt.progress = [&](uint64_t done, uint64_t total) {
+            SDL_Event ev;
+            while (SDL_PollEvent(&ev)) {
+                if (ev.type == SDL_QUIT) quit_requested = true;
+            }
+            if (quit_requested) return false;
+            const auto now = std::chrono::steady_clock::now();
+            if (now - last_draw >= std::chrono::milliseconds(50)) {
+                last_draw = now;
+                if (total > 0) {
+                    const uint64_t mb_done = done / (1024ull * 1024ull);
+                    const uint64_t mb_total = std::max<uint64_t>(1, total / (1024ull * 1024ull));
+                    ui_state.count = std::to_string(mb_done) + " / " + std::to_string(mb_total) + " MB";
+                }
+                draw_ui(ui_state);
+            }
+            return true;
+        };
+        const auto fres = macky::steam_bridge::FetchWindowsSteamClientDlls(fopt);
+        if (fres.cancelled || quit_requested) {
+            SDL_EnableScreenSaver();
+            SDL_Quit();
+            return 0;
+        }
+        if (fres.ok) {
+            std::cout << "[TheSims2] Steam: downloaded Valve's steamclient.dll to " << fres.dll32_path << "\n";
+        } else {
+            std::cerr << "[TheSims2] Steam: could not download steamclient.dll (" << fres.error_code
+                      << ": " << fres.detail << ")\n";
         }
     }
 
