@@ -1,0 +1,76 @@
+# Keeps the rolling `beta` pre-release in sync with the newest published pre-release
+# that ships `update.json`, `update.json.sig`, and a `.zip` archive.
+name: beta-channel
+
+on:
+  release:
+    types: [published, unpublished, deleted]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: beta-channel
+  cancel-in-progress: false
+
+jobs:
+  sync-beta:
+    if: github.event.release.tag_name != 'beta'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Sync rolling beta release
+        run: |
+          set -euo pipefail
+
+          TAG=$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '
+              add
+              | map(select(
+                  .draft == false
+                  and .prerelease == true
+                  and .tag_name != "beta"
+                  and (.assets | any(.name == "update.json"))
+                  and (.assets | any(.name == "update.json.sig"))
+                  and (.assets | any(.name | endswith(".zip")))
+                ))
+              | sort_by(.published_at) | reverse | .[0].tag_name // ""
+            ')
+
+          if [ -z "$TAG" ]; then
+            echo "No qualifying pre-release found; removing beta release if present."
+            if gh release view beta >/dev/null 2>&1; then
+              gh release delete beta --yes --cleanup-tag
+            fi
+            exit 0
+          fi
+
+          echo "Syncing beta channel to ${TAG}."
+          WORKDIR=$(mktemp -d)
+          trap 'rm -rf "$WORKDIR"' EXIT
+
+          gh release download "$TAG" \
+            --dir "$WORKDIR" \
+            --pattern "update.json" \
+            --pattern "update.json.sig" \
+            --pattern "*.zip"
+
+          if gh release view beta >/dev/null 2>&1; then
+            while IFS= read -r asset; do
+              [ -n "$asset" ] && [ ! -f "$WORKDIR/$asset" ] && gh release delete-asset beta "$asset" --yes
+            done < <(gh release view beta --json assets --jq '.assets[].name')
+            gh release upload beta "$WORKDIR"/* --clobber
+            gh release edit beta \
+              --title "Beta (${TAG})" \
+              --notes "Rolling beta channel pointing to ${TAG}." \
+              --prerelease \
+              --latest=false
+          else
+            gh release create beta "$WORKDIR"/* \
+              --title "Beta (${TAG})" \
+              --notes "Rolling beta channel pointing to ${TAG}." \
+              --prerelease \
+              --latest=false
+          fi

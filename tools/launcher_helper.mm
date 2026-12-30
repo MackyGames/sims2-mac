@@ -14,6 +14,7 @@
 //   set <fullscreen|surround|share|reports|log|setup> <0|1>
 //   set language <code|"">                  "" follows macOS
 //   set root <folder|"">                    where our copy is
+//   set update_channel <stable|beta>        which updates to look for
 //   texts <locale folder>                   {"result":"text","key":...,"value":...} and {"result":"language",...} each
 //   play [slower]                           becomes the game; slower: without what is not prepared yet
 //   report <log> <zip>                      what happened the last time, to send by hand
@@ -63,6 +64,13 @@ std::string StateDir() {
     return dir;
 }
 std::string UserProps() { return macky::game::HomeDir() + "/Documents/Games/The Sims 2/Config/userProps.xml"; }
+std::string AppBundle() {
+    return fs::path(NSBundle.mainBundle.executablePath.stringByResolvingSymlinksInPath.UTF8String)
+        .parent_path()
+        .parent_path()
+        .parent_path()
+        .string();
+}
 
 // ---- Copies ----
 
@@ -426,6 +434,7 @@ macky::locale::Resolution Language() {
 
 int Settings() {
     const std::string state = StateDir();
+    const std::string app = AppBundle();
     const auto language = Language();
     const auto consent = macky::shared_cache::ReadConsent(state);
     out.Line(steps::Object().Text("result", "settings")
@@ -440,7 +449,9 @@ int Settings() {
                  .Text("root", macky::helper::Value(state, "root"))
                  .Text("state_dir", state)
                  .Text("language", language.code)
-                 .Text("language_choice", language.source == "saved" ? language.code : ""));
+                 .Text("language_choice", language.source == "saved" ? language.code : "")
+                 .Text("update_channel", macky::update::ChannelName(macky::update::ReadChannel(state, macky::update::DefaultChannel(app))))
+                 .Flag("updates_enabled", macky::update::Configured(app)));
     return 0;
 }
 int Set(const std::string& key, bool on) {
@@ -463,6 +474,9 @@ int SetText(const std::string& key, const std::string& value) {
     if (key == "language") {
         std::error_code ec;
         ok = value.empty() ? (fs::remove(state + "/idioma.cfg", ec), !ec) : sims2::Find(value) && macky::locale::WriteSavedLanguage(state, value);
+    }
+    if (key == "update_channel") {
+        ok = (value == "stable" || value == "beta") && macky::update::WriteChannel(state, macky::update::ChannelFromText(value));
     }
     if (!ok) return out.Failed("set", "write_error", key), 1;
     return Settings();
@@ -535,8 +549,7 @@ int main(int argc, char** argv) {
         if (cmd == "prepare" && a.size() <= 2) return Prepare(a.size() == 2 ? a[1] : "");  // two at once: one works, the other follows it
         if (cmd == "install_tools" && a.size() == 1) return macky::helper::InstallTools(out);
         if ((cmd == "update_check" || cmd == "update") && a.size() == 1) {
-            const std::string app = fs::path(NSBundle.mainBundle.executablePath.stringByResolvingSymlinksInPath.UTF8String).parent_path().parent_path().parent_path().string();
-            const auto o = macky::update::OptionsOf(app, StateDir() + "/update");
+            const auto o = macky::update::OptionsOf(AppBundle(), StateDir() + "/update");
             return cmd == "update" ? macky::update::InstallCommand(out, o) : macky::update::CheckCommand(out, o);
         }
         if (cmd == "art" && (a.size() == 2 || a.size() == 3)) return Art(a[1], a.size() == 3 ? a[2] : "en");
@@ -547,11 +560,11 @@ int main(int argc, char** argv) {
         if (cmd == "failure" || cmd == "send_reports") return macky::reports::Command(out, FailureReports(), a);
         if (cmd == "play" && (a.size() == 1 || (a.size() == 2 && a[1] == "slower"))) return Play(a.size() == 2);
         if (cmd == "settings" && a.size() == 1) return Settings();
-        if (cmd == "set" && a.size() == 3 && (a[1] == "language" || a[1] == "root")) return SetText(a[1], a[2]);
+        if (cmd == "set" && a.size() == 3 && (a[1] == "language" || a[1] == "root" || a[1] == "update_channel")) return SetText(a[1], a[2]);
         if (cmd == "set" && a.size() == 3 && (a[2] == "0" || a[2] == "1")) return Set(a[1], a[2] == "1");
         std::fprintf(stderr, "usage: sims2_launcher_helper scan | check <folder> | copy <root> <dest> <source> | remove <dest> |\n"
                              "       steps | prepare [root] | install_tools | update_check | update | art <root> [language] | unpack <zip> <folder> | settings |\n"
-                             "       set <fullscreen|surround|share|reports|log|setup> <0|1> | set <language|root> <value> | texts <folder> |\n"
+                             "       set <fullscreen|surround|share|reports|log|setup> <0|1> | set <language|root> <value> | set update_channel <stable|beta> | texts <folder> |\n"
                              "       play [slower] | report <log> <zip> | failure <crash|step> <where> <code> [<log> [<detail>]] | send_reports\n");
         return 64;
     }

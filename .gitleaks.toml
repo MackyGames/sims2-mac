@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "resources/update.cfg stores only the Ed25519 public verification key for app updates, never a private key"
+paths = [
+  '''^resources/update\.cfg$''',
+]
