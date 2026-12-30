@@ -10,8 +10,9 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Link against macky-core (sibling repo in MackyGames/)
-add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../macky-core" "${CMAKE_CURRENT_BINARY_DIR}/macky_core")
+# Link against macky-core (sibling repo in MackyGames/, overridable for worktrees)
+set(MACKY_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../macky-core" CACHE PATH "Path to macky-core")
+add_subdirectory("${MACKY_CORE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/macky_core")
 
 add_library(sims2_data STATIC
     src/delete_key.cpp
@@ -129,7 +130,7 @@ set(SIMS2_PACK_ART_DIR "${CMAKE_CURRENT_SOURCE_DIR}/resources/pack-icons"
 # The launcher (SwiftUI): what opens with the app. It starts the game, TheSims2, which stays next to it.
 find_program(MACKY_SWIFTC swiftc REQUIRED)
 # Screens, steps and texts are macky-core's; here are only the look, the packs and what this game supports.
-file(GLOB SIMS2_LAUNCHER_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../macky-core/launcher/*.swift" "${CMAKE_CURRENT_SOURCE_DIR}/launcher/*.swift")
+file(GLOB SIMS2_LAUNCHER_SOURCES CONFIGURE_DEPENDS "${MACKY_CORE_DIR}/launcher/*.swift" "${CMAKE_CURRENT_SOURCE_DIR}/launcher/*.swift")
 add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/TheSims2Launcher"
     COMMAND ${MACKY_SWIFTC} -swift-version 6 -parse-as-library -O -target arm64-apple-macosx26.0
             ${SIMS2_LAUNCHER_SOURCES} -o "${CMAKE_BINARY_DIR}/TheSims2Launcher"
